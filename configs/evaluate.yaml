@@ -1,0 +1,21 @@
+data:
+  downstream_cache: ../../input/cache/ehrshot/downstream_code/downstream.pt
+  component_embedding_cache: ../../input/cache/ehrshot/downstream_code/component_embeddings.pt
+  semantic_embedding_cache: ../../input/cache/ehrshot/downstream/semantic_embeddings.pt
+  split: test
+  max_events: 4096
+  recent_fraction: 1.0
+
+model:
+  checkpoint: ../../outputs/finetune/checkpoint_best.pt
+
+runtime:
+  precision: bf16
+  batch_size: 64
+  max_tokens_per_gpu: 16384
+  max_samples_per_gpu: 256
+  workers: 0
+  seed: 42
+
+output:
+  results_path: ../../outputs/finetune/results.json

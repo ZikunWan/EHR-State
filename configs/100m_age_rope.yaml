@@ -1,0 +1,8 @@
+dim: 768
+depth: 9
+heads: 12
+kv_heads: 6
+mlp_dim: 3072
+max_sequence_length: 16384
+position_encoding: age_rope
+rope_base: 10000.0
