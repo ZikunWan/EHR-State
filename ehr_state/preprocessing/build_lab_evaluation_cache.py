@@ -1,11 +1,11 @@
 """Held-out versions of the existing medication and six-hour lab supervision."""
 import argparse
 import json
+import os
 import re
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,49 +13,55 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 
-from ehr_state.preprocessing.build_posttraining_cache import classify, digest, pair_next, write_json
-from ehr_state.preprocessing.build_state_transition_cache import KEY, next_targets, observation_anchors, prefix_cutoffs
+from ehr_state.preprocessing.build_posttraining_cache import classify, pair_next, write_json
+from ehr_state.preprocessing.build_state_transition_cache import (
+    KEY,
+    next_targets,
+    observation_anchors,
+    prefix_cutoffs,
+)
+from ehr_state.utils import file_signature, matches_signature, read_text
 
 
 def initialize(root, output):
     global ROOT, OUTPUT, SOURCE, PARENTS, SEGMENTS, LABS, LAB_HADM, TARGETS, ICU, BOUNDS, EXCLUDED, DESCRIPTION
-    global SIGNATURES, RAW_DIGESTS
+    global SIGNATURES, RAW_FILES
     torch.set_num_threads(1)
     pa.set_cpu_count(1)
-    ROOT, OUTPUT = Path(root), Path(output)
-    SOURCE = ROOT / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu"
-    SIGNATURES = torch.load(SOURCE / "adapter.pt", map_location="cpu", weights_only=False)["shard_signatures"]
-    RAW_DIGESTS = json.loads((ROOT / "preprocessing/lab_eval_20261101/inputs/transfer_manifest.json").read_text())
-    index = pd.read_csv(SOURCE / "sequence_index.csv", dtype=str, keep_default_na=False)
+    ROOT, OUTPUT = os.fspath(root), os.fspath(output)
+    SOURCE = os.path.join(ROOT, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu")
+    SIGNATURES = torch.load(os.path.join(SOURCE, "adapter.pt"), map_location="cpu", weights_only=False)["shard_signatures"]
+    RAW_FILES = json.loads(read_text(os.path.join(ROOT, "preprocessing/lab_eval_20261101/inputs/transfer_manifest.json")))
+    index = pd.read_csv(os.path.join(SOURCE, "sequence_index.csv"), dtype=str, keep_default_na=False)
     PARENTS = {s.subject_id: (i, s) for i, s in index.iterrows()
                if s.dataset == "mimic_iv" and s.split in ("val", "test")}
-    SEGMENTS = pd.read_csv(SOURCE / "segments.csv", dtype=str, keep_default_na=False)
-    LABS = np.load(OUTPUT.parent / "shared/hosp_labs.npy", mmap_mode="r")
+    SEGMENTS = pd.read_csv(os.path.join(SOURCE, "segments.csv"), dtype=str, keep_default_na=False)
+    LABS = np.load(os.path.join((os.path.dirname(OUTPUT) or "."), "shared/hosp_labs.npy"), mmap_mode="r")
     LAB_HADM = np.ascontiguousarray(LABS["hadm"])
-    TARGETS = json.loads((ROOT / "input/cache/posttraining/v1/measurement_targets.json").read_text())
+    TARGETS = json.loads(read_text(os.path.join(ROOT, "input/cache/posttraining/v1/measurement_targets.json")))
     ICU = {str(t["itemid"]): (i, t) for i, t in enumerate(TARGETS) if t["source"] == "icu"}
-    frame = pd.read_csv(ROOT / "preprocessing/lab_eval_20261101/admissions.csv.gz",
+    frame = pd.read_csv(os.path.join(ROOT, "preprocessing/lab_eval_20261101/admissions.csv.gz"),
                         usecols=["subject_id", "hadm_id", "admittime", "dischtime"])
     admit = pd.to_datetime(frame.admittime, errors="coerce").to_numpy(dtype="datetime64[ns]").astype(np.int64)
     discharge = pd.to_datetime(frame.dischtime, errors="coerce").to_numpy(dtype="datetime64[ns]").astype(np.int64)
     BOUNDS = {str(int(h)): (int(a), int(d), a != np.iinfo(np.int64).min and d > a)
               for h, a, d in zip(frame.hadm_id, admit, discharge)}
-    scope = json.loads((ROOT / "preprocessing/drug_combination_scope_20261029/proposed_action_scope.json").read_text())
+    scope = json.loads(read_text(os.path.join(ROOT, "preprocessing/drug_combination_scope_20261029/proposed_action_scope.json")))
     EXCLUDED = {r["code"] for r in scope["excluded_codes"]}
     DESCRIPTION = re.compile(scope["excluded_description_pattern"])
 
 
 def build_part(filename):
-    path = OUTPUT / (Path(filename).stem + ".parquet")
-    marker = path.with_suffix(".json")
-    if marker.exists():
-        report = json.loads(marker.read_text())
-        if digest(path) != report["sha256"]:
+    path = os.path.join(OUTPUT, os.path.splitext(os.path.basename(filename))[0] + ".parquet")
+    marker = (os.path.splitext(path)[0] + ".json")
+    if os.path.exists(marker):
+        report = json.loads(read_text(marker))
+        if not matches_signature(path, report.get("signature")):
             raise ValueError("Changed held-out fragment")
         return report
-    layer_path = SOURCE.parent / "layer2" / filename
+    layer_path = os.path.join((os.path.dirname(SOURCE) or "."), "layer2", filename)
     if SIGNATURES is not None:
-        stat = layer_path.stat()
+        stat = os.stat(layer_path)
         if [stat.st_size, stat.st_mtime_ns] != SIGNATURES[filename]:
             raise ValueError("Canonical event shard changed after adapter preparation")
     table = pq.read_table(layer_path,
@@ -63,8 +69,8 @@ def build_part(filename):
                  "token_id", "sequence_id", "split", "category"]).to_pandas()
     # Prefixes retain all previous admissions belonging to this held-out patient.
     table = table.loc[table.split.isin(["val", "test"]) & table.subject_id.isin(PARENTS)].copy()
-    raw_path = ROOT / "preprocessing/lab_eval_20261101/inputs/events" / Path(filename).name
-    if RAW_DIGESTS is not None and digest(raw_path) != RAW_DIGESTS[filename]["sha256"]:
+    raw_path = os.path.join(ROOT, "preprocessing/lab_eval_20261101/inputs/events", os.path.basename(filename))
+    if os.stat(raw_path).st_size != RAW_FILES[filename]["bytes"]:
         raise ValueError("Transferred held-out raw fragment changed")
     raw = pq.read_table(raw_path).to_pandas()
     if not raw.split.isin(["val", "test"]).all():
@@ -171,7 +177,7 @@ def build_part(filename):
                   hadm_id="int32", branch="int8", split="int8")
     frame = frame.astype(dtypes)
     pq.write_table(pa.Table.from_pandas(frame, preserve_index=False), path, compression="zstd")
-    report = dict(file=path.name, rows=len(frame), counts=counts.tolist(), audit=dict(audit), sha256=digest(path))
+    report = dict(file=os.path.basename(path), rows=len(frame), counts=counts.tolist(), audit=dict(audit), signature=file_signature(path))
     write_json(marker, report)
     return report
 
@@ -217,22 +223,22 @@ def sample_rows(frame, counts, cap, seed):
 
 
 def sample(args, reports, destination=None):
-    destination = Path(destination) if destination is not None else args.output.parent
-    destination.mkdir(parents=True, exist_ok=True)
+    destination = os.fspath(destination) if destination is not None else (os.path.dirname(args.output) or ".")
+    os.makedirs(destination, exist_ok=True)
     counts = sum(np.asarray(r["counts"], dtype=np.int64) for r in reports)
     pieces = []
     for file_id, report in enumerate(reports):
         if not report["rows"]:
             continue
-        path = args.output / report["file"]
-        if digest(path) != report["sha256"]:
+        path = os.path.join(args.output, report["file"])
+        if not matches_signature(path, report.get("signature")):
             raise ValueError("Candidate fragment changed before sampling")
         frame = pq.read_table(path).to_pandas()
         frame["record_uid"] = (np.uint64(file_id) << np.uint64(32)) | frame.index.to_numpy(dtype=np.uint64)
         pieces.append(frame)
     rows = sample_rows(pd.concat(pieces, ignore_index=True), counts, args.cap, args.seed)
     selected = {(s, b): [rows.iloc[ids]] for (s, b), ids in rows.groupby(["split", "branch"], sort=False).indices.items()}
-    specs = json.loads((args.semantics / "task_specs.json").read_text())[29:]
+    specs = json.loads(read_text(os.path.join(args.semantics, "task_specs.json")))[29:]
     label_map = np.full((154, 3), -1, dtype=np.int8)
     task_specs = []
     for i, spec in enumerate(specs):
@@ -241,8 +247,8 @@ def sample(args, reports, destination=None):
                               task_id=i, source_task_id=29+i, source_task_name=spec["name"]))
     summary = {}
     for branch, name in enumerate(["medication", "observation"]):
-        directory = destination / name
-        directory.mkdir(exist_ok=True)
+        directory = os.path.join(destination, name)
+        os.makedirs(directory, exist_ok=True)
         payload = dict(metadata=dict(time_unit="days", task_specs=task_specs,
             task_protocol="heldout_"+name+"_first_next_test", sequence_cache="v5_diagnoses",
             sample_cap_per_task=args.cap, seed=args.seed,
@@ -263,44 +269,44 @@ def sample(args, reports, destination=None):
                 admissions=rows.hadm_id.nunique(), patient_sequences=rows.sequence_index.nunique(),
                 task_counts=np.bincount(columns["task_id"], minlength=154).tolist(),
                 unsupported_source_class_labels=int((columns["label"] < 0).sum()))
-        torch.save(payload, directory / "downstream.pt")
-        write_json(directory / "complete.json", dict(summary=summary, sha256=digest(directory / "downstream.pt")))
-    write_json(destination / "summary.json", dict(full_class_counts=counts.tolist(), selected=summary,
+        torch.save(payload, os.path.join(directory, "downstream.pt"))
+        write_json(os.path.join(directory, "complete.json"), dict(summary=summary, signature=file_signature(os.path.join(directory, "downstream.pt"))))
+    write_json(os.path.join(destination, "summary.json"), dict(full_class_counts=counts.tolist(), selected=summary,
         cap_per_task=args.cap, seed=args.seed, training_changed=False, tasks=154,
         sources=dict(hosp=141, icu=13)))
     print(json.dumps(dict(stage="sampled", **summary)), flush=True)
 
 
 def prepare(args):
-    args.output.mkdir(parents=True, exist_ok=True)
-    base = args.root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses"
-    index = pd.read_csv(base / "layer2/sequence_index.csv", dtype=str, keep_default_na=False)
+    os.makedirs(args.output, exist_ok=True)
+    base = os.path.join(args.root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses")
+    index = pd.read_csv(os.path.join(base, "layer2/sequence_index.csv"), dtype=str, keep_default_na=False)
     rows = index.loc[index.dataset.eq("mimic_iv") & index.split.isin(["val", "test"])]
     if rows.groupby("subject_id").file.nunique().max() != 1:
         raise ValueError("Held-out patient spans shards")
-    while not (args.output.parent / "shared/labs_complete.json").exists():
+    while not os.path.exists(os.path.join((os.path.dirname(args.output) or "."), "shared/labs_complete.json")):
         print(json.dumps(dict(stage="waiting_for_heldout_lab_scan")), flush=True)
         time.sleep(15)
-    while not (args.root / "preprocessing/lab_eval_20261101/inputs/transfer_complete.json").exists():
+    while not os.path.exists(os.path.join(args.root, "preprocessing/lab_eval_20261101/inputs/transfer_complete.json")):
         print(json.dumps(dict(stage="waiting_for_heldout_event_transfer")), flush=True)
         time.sleep(15)
-    source = base / "ntp_adapter_patient_mimic_hospital_eicu"
-    tracked = [source / name for name in ("adapter.pt", "sequence_index.csv", "segments.csv")]
-    tracked += [args.output.parent / "shared/labs_complete.json",
-                args.root / "preprocessing/lab_eval_20261101/inputs/transfer_manifest.json",
-                args.root / "preprocessing/lab_eval_20261101/admissions.csv.gz",
-                args.root / "input/cache/posttraining/v1/measurement_targets.json",
-                args.semantics / "task_specs.json", Path(__file__)]
+    source = os.path.join(base, "ntp_adapter_patient_mimic_hospital_eicu")
+    tracked = [os.path.join(source, name) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")]
+    tracked += [os.path.join((os.path.dirname(args.output) or "."), "shared/labs_complete.json"),
+                os.path.join(args.root, "preprocessing/lab_eval_20261101/inputs/transfer_manifest.json"),
+                os.path.join(args.root, "preprocessing/lab_eval_20261101/admissions.csv.gz"),
+                os.path.join(args.root, "input/cache/posttraining/v1/measurement_targets.json"),
+                os.path.join(args.semantics, "task_specs.json"), __file__]
     manifest = dict(format="ehr_state.heldout_lab_candidates.v1", splits=["val", "test"],
-        source_sha256={str(p): digest(p) for p in tracked},
+        source_signature={str(p): file_signature(p) for p in tracked},
         rules=dict(medication="Mirror latest eligible medication to first next test; same hadm; invalid first blocks later tests",
                    observation="Mirror last non-drug measurement clock in each admission-relative 6h window; strictly future first test before discharge"))
-    path = args.output.parent / "manifest.json"
-    if path.exists() and json.loads(path.read_text()) != manifest:
+    path = os.path.join((os.path.dirname(args.output) or "."), "manifest.json")
+    if os.path.exists(path) and json.loads(read_text(path)) != manifest:
         raise ValueError("Held-out cache inputs changed; use a fresh output directory")
     write_json(path, manifest)
-    lab_path = args.output.parent / "shared/hosp_labs.npy"
-    if digest(lab_path) != json.loads(lab_path.with_name("labs_complete.json").read_text())["sha256"]:
+    lab_path = os.path.join((os.path.dirname(args.output) or "."), "shared/hosp_labs.npy")
+    if not matches_signature(lab_path, json.loads(read_text(os.path.join(os.path.dirname(lab_path), "labs_complete.json"))).get("signature")):
         raise ValueError("Held-out raw lab array changed")
     files = sorted(rows.file.unique())
     started, reports = time.monotonic(), []
@@ -311,17 +317,17 @@ def prepare(args):
             if n % 100 == 0 or n == len(files):
                 progress = dict(stage="candidates", shards=n, total_shards=len(files),
                                 labels=sum(x["rows"] for x in reports), seconds=time.monotonic()-started)
-                write_json(args.output.parent / "progress.json", progress)
+                write_json(os.path.join((os.path.dirname(args.output) or "."), "progress.json"), progress)
                 print(json.dumps(progress), flush=True)
-    write_json(args.output.parent / "candidate_files.json", reports)
+    write_json(os.path.join((os.path.dirname(args.output) or "."), "candidate_files.json"), reports)
     sample(args, reports)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--semantics", type=Path, required=True)
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--semantics", required=True)
     parser.add_argument("--workers", type=int, default=12)
     parser.add_argument("--cap", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=42)

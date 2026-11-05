@@ -1,17 +1,18 @@
 """Publish sampled supervised histories and fixed, explicit semantic labels."""
 import json
+import os
 
 import numpy as np
 
 from ehr_state.datasets.eicu.task_info import TASK_INFO as EICU
 from ehr_state.datasets.mimic_iv.task_info import TASK_INFO as MIMIC
-from ehr_state.preprocessing.build_posttraining_cache import digest, write_json
+from ehr_state.preprocessing.build_posttraining_cache import file_signature, write_json
 
 
 def export_samples(args, clinical, measurement, clinical_tasks, targets, budget):
     out = args.export
-    out.mkdir(parents=True, exist_ok=True)
-    if (out / "complete.json").exists():
+    os.makedirs(out, exist_ok=True)
+    if os.path.exists(os.path.join(out, "complete.json")):
         raise FileExistsError("Sampled cache is already complete")
     texts, specs = {}, []
     for task in clinical_tasks:
@@ -47,7 +48,7 @@ def export_samples(args, clinical, measurement, clinical_tasks, targets, budget)
     starts = np.r_[0, np.flatnonzero(np.any(med[1:, :2] != med[:-1, :2], axis=1)) + 1]
     counts = np.diff(np.r_[starts, len(med)])
     n = len(clinical)
-    np.savez(out / "inputs.npz",
+    np.savez(os.path.join(out, "inputs.npz"),
         sequence_source=np.r_[clinical.sequence_source.to_numpy(), np.zeros(len(starts))].astype(np.uint8),
         sequence_index=np.r_[clinical.sequence_index.to_numpy(), med[starts, 0]].astype(np.int32),
         cutoff=np.r_[clinical.length.to_numpy(), med[starts, 1]].astype(np.int32),
@@ -56,14 +57,14 @@ def export_samples(args, clinical, measurement, clinical_tasks, targets, budget)
     mapped = label_lookup[med[:, 2], med[:, 3]]
     if (mapped < 0).any():
         raise ValueError("Selected label is absent from the training class set")
-    np.savez(out / "labels.npz",
+    np.savez(os.path.join(out, "labels.npz"),
         task_id=np.r_[clinical.budget_task_id.to_numpy(), offset + med[:, 2]].astype(np.int16),
         label=np.r_[clinical.label.to_numpy(), mapped].astype(np.int8))
-    write_json(out / "task_specs.json", specs)
-    write_json(out / "prototype_texts.json", texts)
-    write_json(out / "budget.json", budget)
-    write_json(out / "complete.json", dict(format="ehr_state.supervised_histories.v1", split="train",
+    write_json(os.path.join(out, "task_specs.json"), specs)
+    write_json(os.path.join(out, "prototype_texts.json"), texts)
+    write_json(os.path.join(out, "budget.json"), budget)
+    write_json(os.path.join(out, "complete.json"), dict(format="ehr_state.supervised_histories.v1", split="train",
         cap_per_task=args.cap, seed=args.seed, inputs=n+len(starts), labels=n+len(med), tasks=len(specs),
-        sha256={p.name: digest(p) for p in out.iterdir() if p.is_file()},
+        signature={os.path.basename(p): file_signature(p) for p in (os.path.join(out, name) for name in os.listdir(out)) if os.path.isfile(p)},
         source_cache=str(args.cache), empty_histories_excluded=budget["empty_clinical_histories_excluded"]))
     print(json.dumps(dict(stage="sampled_cache_exported", inputs=n+len(starts), labels=n+len(med))), flush=True)

@@ -4,9 +4,9 @@ import argparse
 import json
 import logging
 import math
+import os
 from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any, Final
 
 from joblib import Parallel, delayed
@@ -222,10 +222,10 @@ SOURCE_SORTERS: Final[dict[str, EventSorter]] = {
 }
 
 
-def read_jsonl(path: Path) -> list[Event]:
+def read_jsonl(path: str) -> list[Event]:
     """Read a patient JSONL file and report the location of malformed records."""
     events: list[Event] = []
-    with path.open(encoding="utf-8") as input_file:
+    with open(path, encoding="utf-8") as input_file:
         for line_number, line in enumerate(input_file, start=1):
             try:
                 event = json.loads(line)
@@ -237,39 +237,34 @@ def read_jsonl(path: Path) -> list[Event]:
     return events
 
 
-def write_jsonl(events: list[Event], path: Path) -> None:
+def write_jsonl(events: list[Event], path: str) -> None:
     """Write a complete JSONL file before atomically replacing the prior output."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    with temporary_path.open("w", encoding="utf-8") as output_file:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as output_file:
         for event in events:
             output_file.write(json.dumps(event, ensure_ascii=False))
             output_file.write("\n")
-    temporary_path.replace(path)
+    os.replace(temporary_path, path)
 
 
-def sort_patient(source_dir: Path, output_root: Path) -> bool:
+def sort_patient(source_dir: str, output_root: str) -> bool:
     """Sort one patient's registered source files and return whether hospital data exists."""
     events_by_source: dict[str, list[Event]] = {}
     for source_name, sorter in SOURCE_SORTERS.items():
-        source_path = source_dir / source_name
-        if source_path.is_file():
+        source_path = os.path.join(source_dir, source_name)
+        if os.path.isfile(source_path):
             events_by_source[source_name] = sorter(read_jsonl(source_path))
 
     combined_events = sort_combined_data(events_by_source)
-    output_path = output_root / source_dir.name / "combined.jsonl"
+    output_path = os.path.join(output_root, os.path.basename(source_dir), "combined.jsonl")
     write_jsonl(combined_events, output_path)
     return "hosp.jsonl" in events_by_source
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Sort merged MIMIC-IV patient events.")
-    parser.add_argument(
-        "--root-dir",
-        type=Path,
-        required=True,
-        help="Directory containing the patients/ intermediate output.",
-    )
+    parser.add_argument("--root-dir", required=True, help="Directory containing the patients/ intermediate output.")
     parser.add_argument("--num-workers", type=int, default=8)
     return parser.parse_args(argv)
 
@@ -279,13 +274,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.num_workers < 1:
         raise ValueError("--num-workers must be at least 1")
 
-    patient_root = args.root_dir / "patients"
-    if not patient_root.is_dir():
+    patient_root = os.path.join(args.root_dir, "patients")
+    if not os.path.isdir(patient_root):
         raise FileNotFoundError(f"Patient directory not found: {patient_root}")
 
-    subject_dirs = sorted(path for path in patient_root.iterdir() if path.is_dir())
-    output_root = args.root_dir / "patients_sorted"
-    output_root.mkdir(parents=True, exist_ok=True)
+    subject_dirs = sorted(path for path in (os.path.join(patient_root, name) for name in os.listdir(patient_root)) if os.path.isdir(path))
+    output_root = os.path.join(args.root_dir, "patients_sorted")
+    os.makedirs(output_root, exist_ok=True)
 
     has_hospital_data = Parallel(n_jobs=args.num_workers)(
         delayed(sort_patient)(subject_dir, output_root)

@@ -10,17 +10,19 @@ import argparse
 import json
 import logging
 import math
+import os
 import re
 import shutil
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
 from joblib import Parallel, delayed
 from tqdm.auto import tqdm
+
+from ehr_state.utils import glob_paths, unlink_if_exists
 
 logger = logging.getLogger(__name__)
 
@@ -120,20 +122,20 @@ source_specs = (
 )
 
 
-def _raw_table_path(raw_dir: Path, table_name: str) -> Path:
-    compressed_path = raw_dir / f"{table_name}.csv.gz"
-    plain_path = raw_dir / f"{table_name}.csv"
-    if compressed_path.is_file():
+def _raw_table_path(raw_dir: str, table_name: str) -> str:
+    compressed_path = os.path.join(raw_dir, f"{table_name}.csv.gz")
+    plain_path = os.path.join(raw_dir, f"{table_name}.csv")
+    if os.path.isfile(compressed_path):
         return compressed_path
-    if plain_path.is_file():
+    if os.path.isfile(plain_path):
         return plain_path
     raise FileNotFoundError(f"Required eICU table not found: {compressed_path} or {plain_path}")
 
 
-def _file_signature(path: Path) -> dict[str, Any]:
-    stat = path.stat()
+def _file_signature(path: str) -> dict[str, Any]:
+    stat = os.stat(path)
     return {
-        "path": str(path.resolve()),
+        "path": os.path.realpath(path),
         "size": stat.st_size,
         "modified_time_ns": stat.st_mtime_ns,
     }
@@ -180,7 +182,7 @@ def _infusion_rate_unit(description: str) -> str:
     return ""
 
 
-def _load_catalog(path: Path) -> CatalogIndex:
+def _load_catalog(path: str) -> CatalogIndex:
     """Index one code per description/unit; reject conflicting catalog rows."""
     frame = pd.read_csv(path, dtype=str, keep_default_na=False)
     required_columns = {"domain", "code", "raw_description", "unit"}
@@ -242,23 +244,23 @@ def _stay_id(value: Any) -> str:
     return str(int(number))
 
 
-def _read_manifest(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
+def _read_manifest(path: str) -> dict[str, Any] | None:
+    if not os.path.isfile(path):
         return None
-    with path.open(encoding="utf-8") as input_file:
+    with open(path, encoding="utf-8") as input_file:
         payload = json.load(input_file)
     if not isinstance(payload, dict):
         raise ValueError(f"Expected a JSON object in {path}")
     return payload
 
 
-def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    with temporary_path.open("w", encoding="utf-8") as output_file:
+def _write_json(path: str, payload: dict[str, Any]) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as output_file:
         json.dump(payload, output_file, ensure_ascii=False, sort_keys=True)
         output_file.write("\n")
-    temporary_path.replace(path)
+    os.replace(temporary_path, path)
 
 
 def _event_records(frame: pd.DataFrame, spec: SourceSpec) -> Iterator[tuple[str, Event]]:
@@ -289,17 +291,17 @@ def _event_records(frame: pd.DataFrame, spec: SourceSpec) -> Iterator[tuple[str,
 
 def _partition_source(
     spec: SourceSpec,
-    raw_dir: Path,
-    patient_path: Path,
+    raw_dir: str,
+    patient_path: str,
     stay_end_times: dict[int, float],
-    work_dir: Path,
+    work_dir: str,
     *,
     chunk_size: int,
     overwrite: bool,
 ) -> tuple[int, int]:
     source_path = _raw_table_path(raw_dir, spec.name)
-    source_dir = work_dir / spec.name
-    building_dir = work_dir / f".{spec.name}.building"
+    source_dir = os.path.join(work_dir, spec.name)
+    building_dir = os.path.join(work_dir, f".{spec.name}.building")
     manifest = {
         "format": "ehr_state.eicu_genhpf_source.v1",
         "source": spec.name,
@@ -309,18 +311,18 @@ def _partition_source(
         "raw_table": _file_signature(source_path),
         "patient_table": _file_signature(patient_path),
     }
-    if source_dir.exists() and not overwrite:
-        if _read_manifest(source_dir / "manifest.json") == manifest:
-            stay_count = sum(1 for _ in source_dir.glob("*.jsonl"))
+    if os.path.exists(source_dir) and not overwrite:
+        if _read_manifest(os.path.join(source_dir, "manifest.json")) == manifest:
+            stay_count = sum(1 for _ in glob_paths(source_dir, "*.jsonl"))
             logger.info("Skipping completed %s source (%d stays)", spec.name, stay_count)
             return 0, stay_count
         raise FileExistsError(
             f"Existing source checkpoint does not match current inputs: {source_dir}. "
             "Use --overwrite to rebuild it."
         )
-    if building_dir.exists():
+    if os.path.exists(building_dir):
         shutil.rmtree(building_dir)
-    building_dir.mkdir(parents=True)
+    os.makedirs(building_dir)
 
     stay_ids = set(stay_end_times)
     event_count = 0
@@ -339,25 +341,25 @@ def _partition_source(
         for stay_id, event in _event_records(selected, spec):
             grouped_events.setdefault(stay_id, []).append(event)
         for stay_id, events in grouped_events.items():
-            output_path = building_dir / f"{stay_id}.jsonl"
-            with output_path.open("a", encoding="utf-8") as output_file:
+            output_path = os.path.join(building_dir, f"{stay_id}.jsonl")
+            with open(output_path, "a", encoding="utf-8") as output_file:
                 for event in events:
                     output_file.write(json.dumps(event, ensure_ascii=False, allow_nan=False))
                     output_file.write("\n")
             event_count += len(events)
 
-    _write_json(building_dir / "manifest.json", manifest)
-    if source_dir.exists():
+    _write_json(os.path.join(building_dir, "manifest.json"), manifest)
+    if os.path.exists(source_dir):
         shutil.rmtree(source_dir)
-    building_dir.replace(source_dir)
-    stay_count = sum(1 for _ in source_dir.glob("*.jsonl"))
+    os.replace(building_dir, source_dir)
+    stay_count = sum(1 for _ in glob_paths(source_dir, "*.jsonl"))
     logger.info("Processed %d %s events across %d stays", event_count, spec.name, stay_count)
     return event_count, stay_count
 
 
-def _read_events(path: Path) -> list[Event]:
+def _read_events(path: str) -> list[Event]:
     events: list[Event] = []
-    with path.open(encoding="utf-8") as input_file:
+    with open(path, encoding="utf-8") as input_file:
         for line_number, line in enumerate(input_file, start=1):
             try:
                 event = json.loads(line)
@@ -417,21 +419,21 @@ def _timeline_rows(event: Event, catalog: CatalogIndex) -> list[dict[str, Any]]:
 
 def _write_patient_events(
     stay_id: str,
-    work_dir: Path,
-    output_dir: Path,
+    work_dir: str,
+    output_dir: str,
     catalog: CatalogIndex,
-) -> tuple[int, Path]:
+) -> tuple[int, str]:
     events: list[Event] = []
     table_order = {spec.name: index for index, spec in enumerate(source_specs)}
     for spec in source_specs:
-        source_path = work_dir / spec.name / f"{stay_id}.jsonl"
-        if source_path.is_file():
+        source_path = os.path.join(work_dir, spec.name, f"{stay_id}.jsonl")
+        if os.path.isfile(source_path):
             events.extend(_read_events(source_path))
     events.sort(key=lambda event: (int(event["time"]), table_order[str(event["table"])]))
 
-    output_path = output_dir / f"{stay_id}.parquet"
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = output_path.with_suffix(".tmp.parquet")
+    output_path = os.path.join(output_dir, f"{stay_id}.parquet")
+    os.makedirs((os.path.dirname(output_path) or "."), exist_ok=True)
+    temporary_path = (os.path.splitext(output_path)[0] + ".tmp.parquet")
     records = [row for event in events for row in _timeline_rows(event, catalog)]
     frame = pd.DataFrame.from_records(
         records,
@@ -439,9 +441,9 @@ def _write_patient_events(
     )
     try:
         frame.to_parquet(temporary_path, index=False)
-        temporary_path.replace(output_path)
+        os.replace(temporary_path, output_path)
     finally:
-        temporary_path.unlink(missing_ok=True)
+        unlink_if_exists(temporary_path)
     return len(records), output_path
 
 
@@ -449,9 +451,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate GenHPF-style eICU events grouped by ICU stay."
     )
-    parser.add_argument("--raw-dir", type=Path, required=True)
-    parser.add_argument("--catalog-path", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--raw-dir", required=True)
+    parser.add_argument("--catalog-path", required=True)
+    parser.add_argument("--output-dir", required=True)
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--chunk-size", type=int, default=500_000)
     parser.add_argument("--overwrite", action="store_true")
@@ -481,7 +483,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     stay_end_times = dict(zip(stays["patientunitstayid"], end_times, strict=True))
     catalog = _load_catalog(args.catalog_path)
 
-    work_dir = args.output_dir.parent / f".{args.output_dir.name}.work"
+    work_dir = os.path.join((os.path.dirname(args.output_dir) or "."), f".{os.path.basename(args.output_dir)}.work")
     for spec in source_specs:
         _partition_source(
             spec,
@@ -494,15 +496,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     stay_ids = sorted((_stay_id(value) for value in stays["patientunitstayid"]), key=int)
-    building_output_dir = args.output_dir.parent / f".{args.output_dir.name}.building"
-    if building_output_dir.exists():
+    building_output_dir = os.path.join((os.path.dirname(args.output_dir) or "."), f".{os.path.basename(args.output_dir)}.building")
+    if os.path.exists(building_output_dir):
         shutil.rmtree(building_output_dir)
-    building_output_dir.mkdir(parents=True)
+    os.makedirs(building_output_dir)
     results = Parallel(n_jobs=args.num_workers)(
         delayed(_write_patient_events)(stay_id, work_dir, building_output_dir, catalog)
         for stay_id in tqdm(stay_ids, desc="Writing eICU patient events", unit="stay")
     )
-    row_counts = {int(path.stem): row_count for row_count, path in results}
+    row_counts = {int(os.path.splitext(os.path.basename(path))[0]): row_count for row_count, path in results}
     stay_index = stays[
         [
             "patientunitstayid",
@@ -512,10 +514,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         ]
     ].copy()
     stay_index["row_count"] = stay_index["patientunitstayid"].map(row_counts)
-    stay_index.to_csv(building_output_dir / "stay_index.csv", index=False)
-    if args.output_dir.exists():
+    stay_index.to_csv(os.path.join(building_output_dir, "stay_index.csv"), index=False)
+    if os.path.exists(args.output_dir):
         shutil.rmtree(args.output_dir)
-    building_output_dir.replace(args.output_dir)
+    os.replace(building_output_dir, args.output_dir)
     logger.info(
         "Wrote %d Timeline rows for %d ICU stays to %s",
         sum(event_count for event_count, _ in results),

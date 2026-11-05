@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections.abc import Sequence
-from pathlib import Path
 
 import pandas as pd
 import torch
@@ -46,10 +46,10 @@ def encode_texts(
     return torch.cat(chunks) if chunks else torch.empty(0, encoder.config.hidden_size)
 
 
-def load_catalog_descriptions(paths: Sequence[str | Path]) -> dict[str, str]:
+def load_catalog_descriptions(paths: Sequence[str | os.PathLike[str]]) -> dict[str, str]:
     descriptions = {}
     for raw_path in paths:
-        path = Path(raw_path).expanduser()
+        path = os.path.expanduser(raw_path)
         frame = pd.read_csv(path, low_memory=False)
         required = {"code", "description"}
         missing = required - set(frame.columns)
@@ -73,20 +73,20 @@ def component_texts(metadata: dict, descriptions: dict[str, str]) -> list[str]:
     return texts
 
 
-def _load_text_mapping(path: str | Path) -> dict[str, str]:
-    input_path = Path(path).expanduser()
-    with input_path.open(encoding="utf-8") as handle:
+def _load_text_mapping(path: str | os.PathLike[str]) -> dict[str, str]:
+    input_path = os.path.expanduser(path)
+    with open(input_path, encoding="utf-8") as handle:
         payload = (
-            yaml.safe_load(handle) if input_path.suffix in {".yaml", ".yml"} else json.load(handle)
+            yaml.safe_load(handle) if os.path.splitext(input_path)[1] in {".yaml", ".yml"} else json.load(handle)
         )
     if not isinstance(payload, dict) or not payload:
         raise ValueError("Prototype text file must contain a non-empty key-to-text mapping")
     return {str(key): str(value) for key, value in payload.items()}
 
 
-def _atomic_save(payload: dict, output: str | Path) -> None:
-    path = Path(output).expanduser()
-    path.parent.mkdir(parents=True, exist_ok=True)
+def _atomic_save(payload: dict, output: str | os.PathLike[str]) -> None:
+    path = os.path.expanduser(output)
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
     torch.save(payload, path)
 
 

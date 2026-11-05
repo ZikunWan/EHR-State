@@ -4,24 +4,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from bisect import bisect_right
-from pathlib import Path
 
 import numpy as np
 import torch
 
-from ehr_state.utils import sha256_file
+from ehr_state.utils import file_signature, write_text
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--source", required=True)
+    parser.add_argument("--output", required=True)
     args = parser.parse_args()
-    source, output = args.source.resolve(), args.output.resolve()
+    source, output = os.path.realpath(args.source), os.path.realpath(args.output)
     if source == output:
         raise ValueError("Output must differ from source")
-    if (output.parent / "complete.json").exists():
+    if os.path.exists(os.path.join((os.path.dirname(output) or "."), "complete.json")):
         raise FileExistsError("Completed age-days cache already exists")
     payload = torch.load(source, map_location="cpu", weights_only=False)
     if payload["metadata"].get("time_unit") != "hours" or payload["metadata"].get("dataset") != "ehrshot":
@@ -50,13 +50,13 @@ def main():
         cutoff_hours = (cutoff_ns - start_ns) / 3_600_000_000_000
         if old != bisect_right(seq["_cutoff_times_hours"], cutoff_hours):
             raise ValueError("EHRSHOT cutoff changed on hours-to-days conversion")
-    output.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
     torch.save(payload, output)
-    (output.parent / "complete.json").write_text(json.dumps({
+    write_text(os.path.join((os.path.dirname(output) or "."), "complete.json"), json.dumps({
         "format": "ehrshot_age_days.v1",
         "source": str(source),
-        "source_sha256": sha256_file(source),
-        "cache_sha256": sha256_file(output),
+        "source_signature": file_signature(source),
+        "cache_signature": file_signature(output),
         "sequences": len(payload["sequences"]),
     }, indent=2) + "\n")
 

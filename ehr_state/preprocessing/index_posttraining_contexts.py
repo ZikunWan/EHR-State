@@ -3,25 +3,26 @@ from __future__ import annotations
 
 import argparse
 import json
-from pathlib import Path
+import os
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ehr_state.preprocessing.build_posttraining_cache import digest, write_json
+from ehr_state.preprocessing.build_posttraining_cache import write_json
+from ehr_state.utils import file_signature, matches_signature, read_text
 
 
-def prepare(directory: Path):
-    summary = json.loads((directory / "complete.json").read_text())
+def prepare(directory: str):
+    summary = json.loads(read_text(os.path.join(directory, "complete.json")))
     if not summary["full_build"] or summary["split"] != "train":
         raise ValueError("Expected a completed full training cache")
-    files = json.loads((directory / "measurement_files.json").read_text())
-    clinical = json.loads((directory / "clinical_complete.json").read_text())
+    files = json.loads(read_text(os.path.join(directory, "measurement_files.json")))
+    clinical = json.loads(read_text(os.path.join(directory, "clinical_complete.json")))
     groups, labels = [], 0
     for file_id, report in enumerate(files):
-        path = directory / report["file"]
-        if digest(path) != report["sha256"]:
+        path = os.path.join(directory, report["file"])
+        if not matches_signature(path, report.get("signature")):
             raise ValueError(f"Changed cache shard: {path}")
         frame = pq.read_table(path, columns=["sequence_index", "cutoff", "target_id",
             "target_time_ns", "anchor_time_ns"]).to_pandas()
@@ -48,20 +49,20 @@ def prepare(directory: Path):
     if len(table) != summary["measurement_contexts"] or labels != summary["measurement_labels"]:
         raise ValueError("Full-cache totals disagree")
     for report in clinical["files"]:
-        path = directory / report["file"]
-        if digest(path) != report["sha256"] or pq.ParquetFile(path).metadata.num_rows != report["rows"]:
+        path = os.path.join(directory, report["file"])
+        if not matches_signature(path, report.get("signature")) or pq.ParquetFile(path).metadata.num_rows != report["rows"]:
             raise ValueError("Clinical shard identity/count mismatch")
-    path = directory / "measurement_contexts.parquet"
+    path = os.path.join(directory, "measurement_contexts.parquet")
     pq.write_table(table, path, compression="zstd")
-    ready = dict(summary, context_index_sha256=digest(path), verified_measurement_files=len(files),
+    ready = dict(summary, context_index_signature=file_signature(path), verified_measurement_files=len(files),
         verified_clinical_files=len(clinical["files"]), multi_target_history_index=True)
-    write_json(directory / "ready.json", ready)
+    write_json(os.path.join(directory, "ready.json"), ready)
     print(json.dumps(ready, ensure_ascii=False), flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path)
+    parser.add_argument("directory")
     prepare(parser.parse_args().directory)
 
 

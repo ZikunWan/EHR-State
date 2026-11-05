@@ -4,13 +4,15 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from collections import defaultdict
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 import torch
+
+from ehr_state.utils import read_text, write_text
 
 
 def balanced_counts(available, total):
@@ -60,15 +62,15 @@ def packed_steps(lengths, *, seed, token_budget, sample_budget, world_size, accu
 
 def estimate(args):
     root, cache = args.root, args.cache
-    clinical = json.loads((cache / "clinical_complete.json").read_text())
-    targets = json.loads((cache / "measurement_targets.json").read_text())
-    files = json.loads((cache / "measurement_files.json").read_text())
+    clinical = json.loads(read_text(os.path.join(cache, "clinical_complete.json")))
+    targets = json.loads(read_text(os.path.join(cache, "measurement_targets.json")))
+    files = json.loads(read_text(os.path.join(cache, "measurement_files.json")))
     rng = np.random.default_rng(args.seed)
     clinical_rows, task_reports = [], []
-    native = torch.load(root / "input/cache/ehr_bench/downstream_age_days.pt", map_location="cpu", weights_only=False)
+    native = torch.load(os.path.join(root, "input/cache/ehr_bench/downstream_age_days.pt"), map_location="cpu", weights_only=False)
     native_lengths = native["train"]["columns"]["sample_length"]
     for task, report in zip(clinical["tasks"], clinical["files"]):
-        frame = pq.read_table(cache / report["file"]).to_pandas()
+        frame = pq.read_table(os.path.join(cache, report["file"])).to_pandas()
         # eICU must first be checked on its new hospital-age timeline: the
         # original stay cache's relative clock does not guarantee a nonempty
         # prefix at the new absolute observation boundary.
@@ -86,9 +88,9 @@ def estimate(args):
     eicu = clinical_rows.loc[eicu_mask, ["sequence_index", "cutoff_age_days"]]
     queries = eicu.drop_duplicates().reset_index(drop=True)
     query_ids = queries.groupby("sequence_index", sort=False).indices
-    adapter = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu"
-    index = pd.read_csv(adapter / "sequence_index.csv", dtype=str, keep_default_na=False)
-    segments = pd.read_csv(adapter / "segments.csv", dtype=str, keep_default_na=False)
+    adapter = os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu")
+    index = pd.read_csv(os.path.join(adapter, "sequence_index.csv"), dtype=str, keep_default_na=False)
+    segments = pd.read_csv(os.path.join(adapter, "segments.csv"), dtype=str, keep_default_na=False)
     work = defaultdict(list)
     for sequence_index, qids in query_ids.items():
         row = index.iloc[int(sequence_index)]
@@ -100,7 +102,7 @@ def estimate(args):
     query_lengths = np.zeros(len(queries), dtype=np.int64)
     cutoffs = queries.cutoff_age_days.to_numpy()
     for count, (filename, jobs) in enumerate(work.items(), 1):
-        offsets = pq.read_table(adapter.parent / "layer2" / filename, columns=["time_offset_minutes"])["time_offset_minutes"].to_numpy()
+        offsets = pq.read_table(os.path.join((os.path.dirname(adapter) or "."), "layer2", filename), columns=["time_offset_minutes"])["time_offset_minutes"].to_numpy()
         for start, length, base, qids in jobs:
             ages = base + offsets[start:start + length] / 1440.0
             query_lengths[qids] += np.searchsorted(ages, cutoffs[qids], side="right")
@@ -152,7 +154,7 @@ def estimate(args):
             if right > left:
                 requested.append((target, selected[left:right] - seen[target]))
         if requested:
-            table = pq.read_table(cache / report["file"], columns=["sequence_index", "cutoff", "target_id", "label"])
+            table = pq.read_table(os.path.join(cache, report["file"]), columns=["sequence_index", "cutoff", "target_id", "label"])
             tids = table["target_id"].to_numpy()
             actual = np.bincount(tids, minlength=len(targets))
             if not np.array_equal(actual, available):
@@ -197,8 +199,8 @@ def estimate(args):
             gradient_accumulation=args.accumulation, sharing="Merge medication-response labels with identical (sequence_index, cutoff); keep clinical records separate",
             steps="Simulation with one shuffled pass over selected input histories; actual post-training trainer/config has not been launched"),
         configurations=configurations, tasks=task_reports)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(output, ensure_ascii=False, indent=2) + "\n")
+    os.makedirs((os.path.dirname(args.output) or "."), exist_ok=True)
+    write_text(args.output, json.dumps(output, ensure_ascii=False, indent=2) + "\n")
     if args.export:
         from ehr_state.preprocessing.export_posttraining_samples import export_samples
         export_samples(args, clinical_rows, measurement, clinical["tasks"], targets, output)
@@ -207,9 +209,9 @@ def estimate(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--cache", required=True)
+    parser.add_argument("--output", required=True)
     parser.add_argument("--cap", type=int, default=10000)
     parser.add_argument("--total-labels", type=int, help="Exact balanced total instead of a fixed per-task cap")
     parser.add_argument("--seed", type=int, default=42)
@@ -218,7 +220,7 @@ def main():
     parser.add_argument("--samples-per-gpu", type=int, default=256)
     parser.add_argument("--gpus", type=int, default=8)
     parser.add_argument("--accumulation", type=int, default=1)
-    parser.add_argument("--export", type=Path)
+    parser.add_argument("--export")
     estimate(parser.parse_args())
 
 

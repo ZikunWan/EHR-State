@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import copy
-from pathlib import Path
+import os
 from typing import Any
 
 import pandas as pd
@@ -24,7 +24,7 @@ def safe_read(value: Any) -> Any:
     return value
 
 
-def _read_index_csv(path: Path, required_columns: tuple[str, ...]) -> pd.DataFrame:
+def _read_index_csv(path: str, required_columns: tuple[str, ...]) -> pd.DataFrame:
     frame = pd.read_csv(path, dtype=str)
     missing_columns = sorted(set(required_columns) - set(frame.columns))
     if missing_columns:
@@ -41,7 +41,7 @@ def _clean_text(value: Any) -> str | None:
     return text
 
 
-def _load_icd_index(path: Path) -> dict[str, dict[str, str]]:
+def _load_icd_index(path: str) -> dict[str, dict[str, str]]:
     frame = _read_index_csv(path, ("icd_code", "icd_version", "long_title"))
     index: dict[str, dict[str, str]] = {}
     for icd_code, icd_version, long_title in frame[
@@ -55,7 +55,7 @@ def _load_icd_index(path: Path) -> dict[str, dict[str, str]]:
     return index
 
 
-def _load_item_index(path: Path) -> dict[str, str]:
+def _load_item_index(path: str) -> dict[str, str]:
     frame = _read_index_csv(path, ("itemid", "label"))
     index: dict[str, str] = {}
     for item_id, label in frame[["itemid", "label"]].itertuples(index=False, name=None):
@@ -66,7 +66,7 @@ def _load_item_index(path: Path) -> dict[str, str]:
     return index
 
 
-def _load_concept_index(path: Path) -> dict[str, str]:
+def _load_concept_index(path: str) -> dict[str, str]:
     source_column = "itemid (omop_source_code)"
     vocabulary_column = "omop_vocabulary_id"
     code_column = "omop_concept_code"
@@ -91,7 +91,7 @@ def _normalize_ndc(value: Any) -> str | None:
     return text.split(".", 1)[0].zfill(11)
 
 
-def _load_ndc_rxnorm_index(path: Path) -> dict[str, list[str]]:
+def _load_ndc_rxnorm_index(path: str) -> dict[str, list[str]]:
     frame = _read_index_csv(path, ("ndc", "canonical_rxcuis"))
     index: dict[str, list[str]] = {}
     for ndc_value, rxcui_value in frame[["ndc", "canonical_rxcuis"]].itertuples(
@@ -120,9 +120,9 @@ class MIMICIVStringConvertor:
 
     def __init__(
         self,
-        origin_data_dir: str | Path,
+        origin_data_dir: str | os.PathLike[str],
         itemid_representation: str = "description",
-        concept_map_dir: str | Path | None = None,
+        concept_map_dir: str | os.PathLike[str] | None = None,
     ) -> None:
         if itemid_representation not in {"description", "code"}:
             raise ValueError(
@@ -130,22 +130,22 @@ class MIMICIVStringConvertor:
                 "Use one of: description, code."
             )
 
-        self.origin_data_dir = Path(origin_data_dir)
+        self.origin_data_dir = os.fspath(origin_data_dir)
         self.itemid_representation = itemid_representation
-        self.concept_map_dir = Path(concept_map_dir) if concept_map_dir else None
+        self.concept_map_dir = os.fspath(concept_map_dir) if concept_map_dir else None
         self._item_indexes = self._load_item_indexes()
         self._icd_indexes = self._load_icd_indexes()
         self._ndc_rxnorm_index = self._load_ndc_rxnorm_index()
 
     def _load_item_indexes(self) -> dict[str, dict[str, str]]:
-        hosp_dir = self.origin_data_dir / "hosp"
-        icu_dir = self.origin_data_dir / "icu"
+        hosp_dir = os.path.join(self.origin_data_dir, "hosp")
+        icu_dir = os.path.join(self.origin_data_dir, "icu")
         sources = {
-            "labevents": (hosp_dir / "d_labitems.csv.gz", ("d_labitems_to_loinc",)),
-            "chartevents": (icu_dir / "d_items.csv.gz", ("meas_chartevents_main",)),
-            "inputevents": (icu_dir / "d_items.csv.gz", ("inputevents_to_rxnorm",)),
-            "outputevents": (icu_dir / "d_items.csv.gz", ("outputevents_to_loinc",)),
-            "procedureevents": (icu_dir / "d_items.csv.gz", ("proc_itemid",)),
+            "labevents": (os.path.join(hosp_dir, "d_labitems.csv.gz"), ("d_labitems_to_loinc",)),
+            "chartevents": (os.path.join(icu_dir, "d_items.csv.gz"), ("meas_chartevents_main",)),
+            "inputevents": (os.path.join(icu_dir, "d_items.csv.gz"), ("inputevents_to_rxnorm",)),
+            "outputevents": (os.path.join(icu_dir, "d_items.csv.gz"), ("outputevents_to_loinc",)),
+            "procedureevents": (os.path.join(icu_dir, "d_items.csv.gz"), ("proc_itemid",)),
         }
 
         indexes = {}
@@ -158,8 +158,8 @@ class MIMICIVStringConvertor:
             concept_index = {}
             if self.concept_map_dir is not None:
                 for concept_file in concept_files:
-                    concept_path = self.concept_map_dir / f"{concept_file}.csv"
-                    if concept_path.is_file():
+                    concept_path = os.path.join(self.concept_map_dir, f"{concept_file}.csv")
+                    if os.path.isfile(concept_path):
                         concept_index.update(_load_concept_index(concept_path))
             indexes[event_name] = {
                 item_id: concept_index.get(item_id, f"ITEMID/{item_id}") for item_id in source_index
@@ -169,18 +169,18 @@ class MIMICIVStringConvertor:
     def _load_icd_indexes(
         self,
     ) -> dict[str, dict[str, dict[str, dict[str, str]]]]:
-        hosp_dir = self.origin_data_dir / "hosp"
+        hosp_dir = os.path.join(self.origin_data_dir, "hosp")
         return {
             "procedures_icd": {
-                "procedures": _load_icd_index(hosp_dir / "d_icd_procedures.csv.gz"),
+                "procedures": _load_icd_index(os.path.join(hosp_dir, "d_icd_procedures.csv.gz")),
             },
         }
 
     def _load_ndc_rxnorm_index(self) -> dict[str, list[str]]:
         if self.concept_map_dir is None:
             return {}
-        path = self.concept_map_dir / "mimic_iv_ndc_rxnorm_mapping.csv"
-        return _load_ndc_rxnorm_index(path) if path.is_file() else {}
+        path = os.path.join(self.concept_map_dir, "mimic_iv_ndc_rxnorm_mapping.csv")
+        return _load_ndc_rxnorm_index(path) if os.path.isfile(path) else {}
 
     @staticmethod
     def _lookup_icd(

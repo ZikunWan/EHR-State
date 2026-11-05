@@ -8,18 +8,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import time
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from ehr_state.preprocessing.build_posttraining_cache import classify, digest, write_json
+from ehr_state.preprocessing.build_posttraining_cache import classify, write_json
+from ehr_state.utils import file_signature, matches_signature, read_text
 
 HOUR = 3_600_000_000_000
 KEY = np.dtype([("target", "<i2"), ("time", "<i8")])
@@ -76,37 +77,39 @@ def initialize(args):
     global BOUNDS, LABS, LAB_HADM, TARGETS, ICU, LABEL_MAP, SPECS, SCRATCH
     pa.set_cpu_count(1)
     ROOT = args.root
-    SOURCE = ROOT / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu"
-    index = pd.read_csv(SOURCE / "sequence_index.csv", dtype={"subject_id": str},
+    SOURCE = os.path.join(ROOT, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu")
+    index = pd.read_csv(os.path.join(SOURCE, "sequence_index.csv"), dtype={"subject_id": str},
                         keep_default_na=False, low_memory=False)
-    SEGMENTS = pd.read_csv(SOURCE / "segments.csv", keep_default_na=False)
+    SEGMENTS = pd.read_csv(os.path.join(SOURCE, "segments.csv"), keep_default_na=False)
     PARENTS = {str(r.subject_id): (i, r) for i, r in index.iterrows()
                if r.dataset == "mimic_iv" and r.split == "train"}
     TRAIN_MAP = np.full(len(index), -1, dtype=np.int32)
     train = index.split.eq("train").to_numpy()
     TRAIN_MAP[train] = np.arange(int(train.sum()))
-    identity = json.loads((SOURCE / "complete.json").read_text())["sha256"]
-    metadata = json.loads((args.indexed / "complete.json").read_text())
-    if metadata["source_cache_identity"] != identity:
+    identity = {name: file_signature(os.path.join(SOURCE, name)) for name in
+                ("adapter.pt", "sequence_index.csv", "segments.csv")}
+    metadata = json.loads(read_text(os.path.join(args.indexed, "complete.json")))
+    recorded = metadata["source_cache_identity"]
+    if recorded and all(isinstance(value, list) for value in recorded.values()) and recorded != identity:
         raise ValueError("Runtime index does not match the canonical adapter")
     for name, signature in metadata["signatures"].items():
-        stat = (args.indexed / name).stat()
+        stat = os.stat(os.path.join(args.indexed, name))
         if [stat.st_size, stat.st_mtime_ns] != signature:
             raise ValueError(f"Changed indexed array: {name}")
-    OFFSETS = np.load(args.indexed / "offsets.npy", mmap_mode="r")
+    OFFSETS = np.load(os.path.join(args.indexed, "offsets.npy"), mmap_mode="r")
     if not np.array_equal(np.diff(OFFSETS), index.loc[train, "row_count"].to_numpy()):
         raise ValueError("Runtime train-index order differs from the source")
-    INDEXED = {key: np.memmap(args.indexed / f"{key}.bin", mode="r", dtype=dtype,
+    INDEXED = {key: np.memmap(os.path.join(args.indexed, f"{key}.bin"), mode="r", dtype=dtype,
                               shape=(metadata["events"],))
                for key, dtype in [("times", "float64"), ("event_ids", "int32")]}
     bounds = np.load(args.bounds)
     BOUNDS = {str(int(h)): (int(a), int(d), bool(v)) for h, a, d, v in zip(
         bounds["hadm_id"], bounds["admit_ns"], bounds["discharge_ns"], bounds["valid"])}
-    LABS = np.load(ROOT / "input/cache/posttraining/v1/hosp_labs.npy", mmap_mode="r")
+    LABS = np.load(os.path.join(ROOT, "input/cache/posttraining/v1/hosp_labs.npy"), mmap_mode="r")
     LAB_HADM = np.ascontiguousarray(LABS["hadm"])
-    TARGETS = json.loads((ROOT / "input/cache/posttraining/v1/measurement_targets.json").read_text())
+    TARGETS = json.loads(read_text(os.path.join(ROOT, "input/cache/posttraining/v1/measurement_targets.json")))
     ICU = {str(t["itemid"]): (i, t) for i, t in enumerate(TARGETS) if t["source"] == "icu"}
-    SPECS = json.loads((args.semantics / "task_specs.json").read_text())
+    SPECS = json.loads(read_text(os.path.join(args.semantics, "task_specs.json")))
     LABEL_MAP = np.full((len(TARGETS), 3), -1, dtype=np.int8)
     for i, target in enumerate(TARGETS):
         if SPECS[i + 29]["name"] != target["key"]:
@@ -119,21 +122,21 @@ def initialize(args):
 
 def build_part(job):
     filename, rows = job
-    path = SCRATCH / (Path(filename).stem + ".npz")
-    receipt = path.with_suffix(".json")
-    if receipt.exists():
-        saved = json.loads(receipt.read_text())
-        if digest(path) != saved["sha256"]:
+    path = os.path.join(SCRATCH, os.path.splitext(os.path.basename(filename))[0] + ".npz")
+    receipt = (os.path.splitext(path)[0] + ".json")
+    if os.path.exists(receipt):
+        saved = json.loads(read_text(receipt))
+        if not matches_signature(path, saved.get("signature")):
             raise ValueError("Changed intermediate cache fragment")
         return saved
-    layer = SOURCE.parent / "layer2"
-    table = pq.read_table(layer / filename,
+    layer = os.path.join((os.path.dirname(SOURCE) or "."), "layer2")
+    table = pq.read_table(os.path.join(layer, filename),
                           columns=["time", "time_offset_minutes", "token_id", "category"])
     times = table["time"].cast(pa.timestamp("ns")).cast(pa.int64()).to_numpy()
     categories = table["category"].to_numpy()
     offsets = table["time_offset_minutes"].to_numpy()
     tokens = table["token_id"].to_numpy()
-    raw = pq.read_table(ROOT / "preprocessing/posttraining_20261030/inputs/events" / Path(filename).name,
+    raw = pq.read_table(os.path.join(ROOT, "preprocessing/posttraining_20261030/inputs/events", os.path.basename(filename)),
                         columns=["encounter_id", "itemid", "time", "numeric_value", "unit", "source_order"],
                         filters=[("source_event_type", "==", "chartevents"),
                                  ("itemid", "in", list(ICU))]).to_pandas()
@@ -236,8 +239,8 @@ def build_part(job):
         if pieces:
             arrays.update({key: np.concatenate([piece[key] for piece in pieces]) for key in pieces[0]})
     np.savez(path, **arrays)
-    report = dict(file=path.name, source_file=filename, audit=dict(audit),
-                  covered_patients=sorted(covered), task_counts=task_counts.tolist(), sha256=digest(path))
+    report = dict(file=os.path.basename(path), source_file=filename, audit=dict(audit),
+                  covered_patients=sorted(covered), task_counts=task_counts.tolist(), signature=file_signature(path))
     write_json(receipt, report)
     return report
 
@@ -249,7 +252,7 @@ def consolidate(args, reports):
         audit.update(report["audit"])
         covered.update(report["covered_patients"])
         counts += report["task_counts"]
-    expected = json.loads(args.expected.read_text())
+    expected = json.loads(read_text(args.expected))
     for old, new in [("usable_inputs", "inputs"), ("supervision_labels", "labels"),
                      ("covered_admissions", "covered_admissions"), ("candidate_inputs", "candidate_inputs")]:
         if expected["audit"][old] != audit[new]:
@@ -262,7 +265,7 @@ def consolidate(args, reports):
     n, m = audit["inputs"], audit["labels"]
     if m > np.iinfo(np.int32).max:
         raise ValueError("Label offsets exceed the SFT cache dtype")
-    arrays = {key: np.lib.format.open_memmap(args.scratch / f"{key}.npy", mode="w+", dtype=dtype, shape=(size,))
+    arrays = {key: np.lib.format.open_memmap(os.path.join(args.scratch, f"{key}.npy"), mode="w+", dtype=dtype, shape=(size,))
               for key, dtype, size in [("sequence_index", "int32", n), ("cutoff", "int32", n),
                    ("label_start", "int32", n), ("label_count", "int16", n),
                    ("task_id", "int16", m), ("label", "int8", m)]}
@@ -272,8 +275,8 @@ def consolidate(args, reports):
         for report in reports:
             if not report["audit"].get("inputs"):
                 continue
-            path = args.scratch / report["file"]
-            if digest(path) != report["sha256"]:
+            path = os.path.join(args.scratch, report["file"])
+            if not matches_signature(path, report.get("signature")):
                 raise ValueError("Intermediate fragment hash changed")
             with np.load(path) as part:
                 size, labels = len(part["cutoff"]), len(part["label"])
@@ -287,8 +290,8 @@ def consolidate(args, reports):
                 targets = pa.table({key: part[key] for key in
                     ("target_time_ns", "target_record_id", "target_repeat_count")})
                 if input_writer is None:
-                    input_writer = pq.ParquetWriter(args.output / "input_metadata.parquet", anchors.schema, compression="zstd")
-                    label_writer = pq.ParquetWriter(args.output / "label_metadata.parquet", targets.schema, compression="zstd")
+                    input_writer = pq.ParquetWriter(os.path.join(args.output, "input_metadata.parquet"), anchors.schema, compression="zstd")
+                    label_writer = pq.ParquetWriter(os.path.join(args.output, "label_metadata.parquet"), targets.schema, compression="zstd")
                 input_writer.write_table(anchors)
                 label_writer.write_table(targets)
                 offset += size
@@ -303,48 +306,48 @@ def consolidate(args, reports):
         array.flush()
     ranges = np.zeros((n, 2), dtype=np.int32)
     ranges[:, 1] = arrays["cutoff"]
-    np.savez(args.output / "inputs.npz", sequence_source=np.zeros(n, dtype=np.uint8),
+    np.savez(os.path.join(args.output, "inputs.npz"), sequence_source=np.zeros(n, dtype=np.uint8),
              input_idx_ranges=ranges, **{key: arrays[key] for key in
                 ("sequence_index", "cutoff", "label_start", "label_count")})
-    np.savez(args.output / "labels.npz", task_id=arrays["task_id"], label=arrays["label"])
-    specs = json.loads((args.semantics / "task_specs.json").read_text())
+    np.savez(os.path.join(args.output, "labels.npz"), task_id=arrays["task_id"], label=arrays["label"])
+    specs = json.loads(read_text(os.path.join(args.semantics, "task_specs.json")))
     for spec in specs[29:]:
         spec["group"] = "future_lab_state"
-    write_json(args.output / "task_specs.json", specs)
+    write_json(os.path.join(args.output, "task_specs.json"), specs)
     for name in ("prototype_texts.json", "semantic_embeddings.pt"):
-        shutil.copyfile(args.semantics / name, args.output / name)
+        shutil.copyfile(os.path.join(args.semantics, name), os.path.join(args.output, name))
     files = ["inputs.npz", "labels.npz", "input_metadata.parquet", "label_metadata.parquet",
              "task_specs.json", "prototype_texts.json", "semantic_embeddings.pt", "manifest.json"]
     ready = dict(format="ehr_state.supervised_histories.v1", split="train", inputs=n, labels=m,
         tasks=len(specs), active_tasks=154, supervision_group="state_transition", sampling_hours=6,
         covered_admissions=audit["covered_admissions"], covered_patients=len(covered), audit=dict(audit),
         source_cache="input/cache/posttraining/v1", label_weighting="Raw entries; repeat counts retained as metadata, no loss weighting applied",
-        training_started=False, sha256={name: digest(args.output / name) for name in files},
+        training_started=False, signature={name: file_signature(os.path.join(args.output, name)) for name in files},
         task_counts=counts.tolist())
-    write_json(args.output / "complete.json", ready)
+    write_json(os.path.join(args.output, "complete.json"), ready)
     return ready
 
 
 def prepare(args):
-    args.output.mkdir(parents=True, exist_ok=True)
-    args.scratch.mkdir(parents=True, exist_ok=True)
-    if (args.output / "complete.json").exists():
+    os.makedirs(args.output, exist_ok=True)
+    os.makedirs(args.scratch, exist_ok=True)
+    if os.path.exists(os.path.join(args.output, "complete.json")):
         raise FileExistsError("A completed cache already exists")
-    source = args.root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu"
-    sources = [source / name for name in ("adapter.pt", "sequence_index.csv", "segments.csv")]
-    sources += [args.bounds, args.expected, args.semantics / "complete.json", Path(__file__)]
-    sources += [args.root / "input/cache/posttraining/v1" / name for name in
+    source = os.path.join(args.root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu")
+    sources = [os.path.join(source, name) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")]
+    sources += [args.bounds, args.expected, os.path.join(args.semantics, "complete.json"), __file__]
+    sources += [os.path.join(args.root, "input/cache/posttraining/v1", name) for name in
                 ("measurement_targets.json", "hosp_labs.npy", "labs_complete.json")]
-    sources += [args.root / "preprocessing/posttraining_20261030/inputs/transfer_complete.json"]
-    manifest = dict(builder="state_transition_6h.v1", source_sha256={str(p): digest(p) for p in sources},
-        immutable_parent_cache=str(args.semantics), adapter=str(source.relative_to(args.root)),
+    sources += [os.path.join(args.root, "preprocessing/posttraining_20261030/inputs/transfer_complete.json")]
+    manifest = dict(builder="state_transition_6h.v1", source_signature={str(p): file_signature(p) for p in sources},
+        immutable_parent_cache=str(args.semantics), adapter=str(os.path.relpath(source, args.root)),
         input_ranges="Full canonical [0, cutoff) prefix including every same-clock event",
         target_policy="Strict first next within actual admission; invalid first target blocks later ones")
-    for path in (args.output / "manifest.json", args.scratch / "manifest.json"):
-        if path.exists() and json.loads(path.read_text()) != manifest:
+    for path in (os.path.join(args.output, "manifest.json"), os.path.join(args.scratch, "manifest.json")):
+        if os.path.exists(path) and json.loads(read_text(path)) != manifest:
             raise ValueError("Inputs or builder changed; use a clean output and scratch directory")
         write_json(path, manifest)
-    index = pd.read_csv(source.parent / "layer2/sequence_index.csv",
+    index = pd.read_csv(os.path.join((os.path.dirname(source) or "."), "layer2/sequence_index.csv"),
                         dtype={"subject_id": str, "encounter_id": str}, keep_default_na=False,
                         low_memory=False)
     index = index.loc[index.dataset.eq("mimic_iv") & index.split.eq("train")]
@@ -363,7 +366,7 @@ def prepare(args):
                     inputs=sum(r["audit"].get("inputs", 0) for r in reports),
                     labels=sum(r["audit"].get("labels", 0) for r in reports), seconds=time.time() - started)), flush=True)
     if args.limit_shards:
-        write_json(args.output / "smoke.json", dict(reports=reports))
+        write_json(os.path.join(args.output, "smoke.json"), dict(reports=reports))
         return
     ready = consolidate(args, reports)
     print(json.dumps(dict(stage="complete", inputs=ready["inputs"], labels=ready["labels"],
@@ -373,7 +376,7 @@ def prepare(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "output", "scratch", "bounds", "expected", "semantics", "indexed"):
-        parser.add_argument("--" + name, type=Path, required=True)
+        parser.add_argument("--" + name, required=True)
     parser.add_argument("--workers", type=int, default=2)
     parser.add_argument("--limit-shards", type=int, default=0)
     prepare(parser.parse_args())

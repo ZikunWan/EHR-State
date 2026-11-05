@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 from collections import Counter
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,7 +13,7 @@ import torch
 
 from ehr_state.datasets.renji.task_info import RECORD_TARGETS
 from ehr_state.preprocessing.embed_semantics import encode_texts
-from ehr_state.utils import sha256_file as digest
+from ehr_state.utils import file_signature, glob_paths, read_text, write_text
 
 DAY_NS = 86_400_000_000_000
 
@@ -65,8 +65,8 @@ def strict_prefix(sequence, target_time_ns):
 def load_splits(folder):
     result, seen = {}, set()
     for raw, name in [("train", "train"), ("val", "validation"), ("test", "test")]:
-        payload = json.loads((folder / f"{raw}_renji.json").read_text())
-        names = {Path(str(value)).stem for value in payload}
+        payload = json.loads(read_text(os.path.join(folder, f"{raw}_renji.json")))
+        names = {os.path.splitext(os.path.basename(str(value)))[0] for value in payload}
         if seen & names:
             raise ValueError("Fixed patient splits overlap")
         result[name] = names
@@ -75,23 +75,23 @@ def load_splits(folder):
 
 
 def build(args):
-    if args.output.exists():
+    if os.path.exists(args.output):
         raise FileExistsError("Use a new output directory; old benchmarks remain reproducible")
-    args.output.mkdir(parents=True)
-    payload = torch.load(args.source / "downstream.pt", map_location="cpu", weights_only=False)
+    os.makedirs(args.output)
+    payload = torch.load(os.path.join(args.source, "downstream.pt"), map_location="cpu", weights_only=False)
     if payload["metadata"].get("time_unit") != "days":
         raise ValueError("An age-in-days source cache is required")
     splits = load_splits(args.splits)
     membership = {name: split for split, names in splits.items() for name in names}
     sequences = payload["sequences"]
     records = {split: [] for split in splits}
-    audit, raw_hashes = Counter(), {}
+    audit, raw_signatures = Counter(), {}
     for sequence_index, sequence in enumerate(sequences):
-        name = Path(str(sequence["subject_id"])).stem
+        name = os.path.splitext(os.path.basename(str(sequence["subject_id"])))[0]
         if name not in membership:
             raise ValueError("A cached patient is absent from the fixed split lists")
-        path = args.raw / "follow_ups" / (name + ".csv")
-        raw_hashes[path.name] = digest(path)
+        path = os.path.join(args.raw, "follow_ups", name + ".csv")
+        raw_signatures[os.path.basename(path)] = file_signature(path)
         frame = pd.read_csv(path, low_memory=False)
         targets, counts = daily_targets(frame)
         audit.update(counts)
@@ -136,29 +136,29 @@ def build(args):
                             normal=int(((columns["task_id"] == i) & (columns["label"] == 0)).sum()),
                             abnormal=int(((columns["task_id"] == i) & (columns["label"] == 1)).sum()))
                    for i, key in enumerate(RECORD_TARGETS)})
-    torch.save(result, args.output / "downstream.pt")
-    shutil.copyfile(args.source / "component_embeddings.pt", args.output / "component_embeddings.pt")
+    torch.save(result, os.path.join(args.output, "downstream.pt"))
+    shutil.copyfile(os.path.join(args.source, "component_embeddings.pt"), os.path.join(args.output, "component_embeddings.pt"))
     vectors = encode_texts(list(texts.values()), str(args.text_model), device=torch.device(args.device), batch_size=32)
     torch.save(dict(model_name_or_path=str(args.text_model), embeddings=dict(zip(texts, vectors, strict=True))),
-               args.output / "semantic_embeddings.pt")
-    (args.output / "prototype_texts.json").write_text(json.dumps(texts, indent=2) + "\n")
-    manifest = dict(source=str(args.source), source_sha256={name: digest(args.source / name) for name in ["downstream.pt", "component_embeddings.pt"]},
-                    fixed_split_sha256={p.name: digest(p) for p in args.splits.glob("*_renji.json")},
-                    followup_sha256=raw_hashes, builder_sha256=digest(__file__))
-    (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+               os.path.join(args.output, "semantic_embeddings.pt"))
+    write_text(os.path.join(args.output, "prototype_texts.json"), json.dumps(texts, indent=2) + "\n")
+    manifest = dict(source=str(args.source), source_signature={name: file_signature(os.path.join(args.source, name)) for name in ["downstream.pt", "component_embeddings.pt"]},
+                    fixed_split_signature={os.path.basename(p): file_signature(p) for p in glob_paths(args.splits, "*_renji.json")},
+                    followup_signature=raw_signatures, builder_signature=file_signature(__file__))
+    write_text(os.path.join(args.output, "manifest.json"), json.dumps(manifest, indent=2) + "\n")
     ready = dict(tasks=len(RECORD_TARGETS), postoperative_days=[0, 365], summary=summary, audit=dict(audit),
                  source_sequence_patients=len(sequences), patient_splits_unchanged=True,
                  inputs="All history strictly before target calendar date, with exact exclusive prefix indices",
                  labels="Existing per-record doctor-supplied 0/1 labels; do not recompute reference limits",
                  duplicate_policy="Collapse agreeing same-day labels; exclude conflicting same-day metric labels",
-                 training_started=False, sha256={p.name: digest(p) for p in args.output.iterdir() if p.is_file()})
-    (args.output / "complete.json").write_text(json.dumps(ready, indent=2) + "\n")
+                 training_started=False, signature={os.path.basename(p): file_signature(p) for p in (os.path.join(args.output, name) for name in os.listdir(args.output)) if os.path.isfile(p)})
+    write_text(os.path.join(args.output, "complete.json"), json.dumps(ready, indent=2) + "\n")
     print(json.dumps(ready), flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ["source", "raw", "splits", "output", "text-model"]:
-        parser.add_argument("--" + name, type=Path, required=True)
+        parser.add_argument("--" + name, required=True)
     parser.add_argument("--device", default="cpu")
     build(parser.parse_args())

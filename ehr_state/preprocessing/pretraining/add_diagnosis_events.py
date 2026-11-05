@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -21,11 +21,11 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import torch
 
-from ehr_state.utils import sha256_file
+from ehr_state.utils import file_signature, is_within_directory, read_text, write_text
 
 
 def write_json(path, value):
-    Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+    write_text(os.fspath(path), json.dumps(value, ensure_ascii=False, indent=2) + '\n')
 
 
 def icd_code(code, version):
@@ -36,16 +36,16 @@ def icd_code(code, version):
 
 
 def diagnoses(source, mimic, eicu, output):
-    index = pd.read_csv(source/'layer2/sequence_index.csv', dtype=str, keep_default_na=False)
+    index = pd.read_csv(os.path.join(source, 'layer2/sequence_index.csv'), dtype=str, keep_default_na=False)
     assert not index.sequence_id.duplicated().any()
     meta = index.set_index('sequence_id').to_dict('index')
     audit = Counter()
     rows, descriptions = [], {}
-    dictionary = pd.read_csv(mimic/'hosp/d_icd_diagnoses.csv.gz', dtype=str).fillna('')
+    dictionary = pd.read_csv(os.path.join(mimic, 'hosp/d_icd_diagnoses.csv.gz'), dtype=str).fillna('')
     titles = {(r.icd_code, r.icd_version): r.long_title for r in dictionary.itertuples()}
-    admissions = pd.read_csv(mimic/'hosp/admissions.csv.gz',
+    admissions = pd.read_csv(os.path.join(mimic, 'hosp/admissions.csv.gz'),
         usecols=['subject_id', 'hadm_id', 'admittime', 'dischtime'], dtype=str).fillna('')
-    for part in pd.read_csv(mimic/'hosp/diagnoses_icd.csv.gz', dtype=str, chunksize=500000):
+    for part in pd.read_csv(os.path.join(mimic, 'hosp/diagnoses_icd.csv.gz'), dtype=str, chunksize=500000):
         part = part.fillna('').merge(admissions, on=['subject_id','hadm_id'], validate='many_to_one')
         for r in part.itertuples():
             seq = f'mimic_iv:admission:{r.hadm_id}'
@@ -69,16 +69,16 @@ def diagnoses(source, mimic, eicu, output):
             rows.append(dict(sequence_id=seq, code=code, time=r.dischtime,
                 offset=None, order=int(r.seq_num), split=entry['split']))
             audit['mimic_eligible_records'] += 1
-    catalog = json.loads((source/'input_catalog.json').read_text())
+    catalog = json.loads(read_text(os.path.join(source, 'input_catalog.json')))
     mapping = defaultdict(set)
     for row in catalog['eicu']:
         if row.get('domain') == 'condition_occurrence':
             mapping[' '.join(row['raw_description'].split()).casefold()].add(row['code'].strip())
             descriptions.setdefault(row['code'].strip(),row['raw_description'])
-    patients = pd.read_csv(eicu/'patient.csv.gz', dtype=str,
+    patients = pd.read_csv(os.path.join(eicu, 'patient.csv.gz'), dtype=str,
         usecols=['patientunitstayid','unitdischargeoffset']).fillna('')
     ends = dict(zip(patients.patientunitstayid,patients.unitdischargeoffset))
-    for part in pd.read_csv(eicu/'diagnosis.csv.gz', dtype=str, chunksize=300000):
+    for part in pd.read_csv(os.path.join(eicu, 'diagnosis.csv.gz'), dtype=str, chunksize=300000):
         for r in part.fillna('').itertuples():
             seq = eicu_lookup.get(r.patientunitstayid, '')
             if not seq:
@@ -110,8 +110,8 @@ def diagnoses(source, mimic, eicu, output):
     data = data.sort_values('order',kind='stable').drop_duplicates(
         ['sequence_id','code','time','offset'],keep='first')
     audit['duplicate_same_code_same_time_removed'] = before-len(data)
-    pq.write_table(pa.Table.from_pandas(data,preserve_index=False),output/'diagnosis_events.parquet')
-    write_json(output/'diagnosis_audit.json',dict(audit))
+    pq.write_table(pa.Table.from_pandas(data,preserve_index=False),os.path.join(output, 'diagnosis_events.parquet'))
+    write_json(os.path.join(output, 'diagnosis_audit.json'),dict(audit))
     return index, data, descriptions, audit
 
 
@@ -123,7 +123,7 @@ def initialize_worker(source, output, index, added, tokens):
 
 
 def merge_shard(filename):
-    table = pq.read_table(SOURCE/'layer2'/filename,use_threads=False)
+    table = pq.read_table(os.path.join(SOURCE, 'layer2', filename),use_threads=False)
     chunks, records, offset, added_count, unknown_count = [],[],0,0,0
     for original in INDEX[filename]:
         entry = dict(original)
@@ -158,27 +158,27 @@ def merge_shard(filename):
         chunks.append(combined)
         records.append(entry)
     assert sum(int(r['row_count']) for r in INDEX[filename]) == len(table)
-    target = OUTPUT/'layer2'/filename
-    target.parent.mkdir(parents=True,exist_ok=True)
+    target = os.path.join(OUTPUT, 'layer2', filename)
+    os.makedirs((os.path.dirname(target) or "."), exist_ok=True)
     result = pa.concat_tables(chunks).replace_schema_metadata(table.schema.metadata)
     pq.write_table(result,target,compression='zstd')
     return dict(file=filename,records=records,added=added_count,unknown=unknown_count,
-        signature=[target.stat().st_size,target.stat().st_mtime_ns])
+        signature=[os.stat(target).st_size,os.stat(target).st_mtime_ns])
 
 
 def prepare(args):
     global mimic_lookup,eicu_lookup
-    source,output = args.source_cache.resolve(),args.output_cache.resolve()
-    if source == output or output.is_relative_to(source):
+    source,output = os.path.realpath(args.source_cache),os.path.realpath(args.output_cache)
+    if is_within_directory(output, source):
         raise ValueError('Output must be independent of immutable source')
-    output.mkdir(parents=True,exist_ok=True)
-    if (output/'ready.json').exists():
+    os.makedirs(output, exist_ok=True)
+    if os.path.exists(os.path.join(output, 'ready.json')):
         raise FileExistsError('Completed output already exists')
-    index = pd.read_csv(source/'layer2/sequence_index.csv',dtype=str,keep_default_na=False)
+    index = pd.read_csv(os.path.join(source, 'layer2/sequence_index.csv'),dtype=str,keep_default_na=False)
     mimic_lookup = {(r.subject_id,r.encounter_id):r.sequence_id for r in index.itertuples() if r.dataset=='mimic_iv'}
     eicu_lookup = {r.stay_id:r.sequence_id for r in index.itertuples() if r.dataset=='eicu'}
     index,data,descriptions,audit = diagnoses(source,args.mimic_raw,args.eicu_raw,output)
-    dictionary = pd.read_csv(source/'layer2/token_dictionary.csv',dtype=str,keep_default_na=False)
+    dictionary = pd.read_csv(os.path.join(source, 'layer2/token_dictionary.csv'),dtype=str,keep_default_na=False)
     train_counts = Counter(data.loc[data.split.eq('train'),'code'])
     event_ids = {r.code:int(r.id) for r in dictionary.itertuples() if r.kind=='empty' and r.value_token=='[NONE]' and not r.unit}
     extra = []
@@ -190,17 +190,17 @@ def prepare(args):
             i = event_ids[code]
             dictionary.loc[i,'count'] = str(int(dictionary.loc[i,'count'])+count)
     dictionary = pd.concat([dictionary,pd.DataFrame(extra)],ignore_index=True)
-    (output/'layer2').mkdir(exist_ok=True)
-    dictionary.to_csv(output/'layer2/token_dictionary.csv',index=False)
-    shutil.copyfile(source/'layer2/numeric_bins.json',output/'layer2/numeric_bins.json')
-    write_json(output/'diagnosis_descriptions.json',descriptions)
-    old = source/'ntp_adapter_patient_mimic_hospital_eicu'
-    adapter = torch.load(old/'adapter.pt',map_location='cpu',weights_only=False)
+    os.makedirs(os.path.join(output, 'layer2'), exist_ok=True)
+    dictionary.to_csv(os.path.join(output, 'layer2/token_dictionary.csv'),index=False)
+    shutil.copyfile(os.path.join(source, 'layer2/numeric_bins.json'),os.path.join(output, 'layer2/numeric_bins.json'))
+    write_json(os.path.join(output, 'diagnosis_descriptions.json'),descriptions)
+    old = os.path.join(source, 'ntp_adapter_patient_mimic_hospital_eicu')
+    adapter = torch.load(os.path.join(old, 'adapter.pt'),map_location='cpu',weights_only=False)
     components = adapter['metadata']['component_vocab']
     new_codes = sorted(set(train_counts)-set(components))
     if new_codes:
         from ehr_state.preprocessing.embed_semantics import encode_texts
-        embedding = torch.load(source/'text_embeddings.pt',map_location='cpu',weights_only=False,mmap=True)
+        embedding = torch.load(os.path.join(source, 'text_embeddings.pt'),map_location='cpu',weights_only=False,mmap=True)
         model = embedding['model_path']
         values = encode_texts([descriptions[c] for c in new_codes],model,
             device=torch.device('cuda:0' if torch.cuda.is_available() else 'cpu'),batch_size=128,max_length=128)
@@ -227,34 +227,34 @@ def prepare(args):
             if i%500==0 or i==len(byfile):print('MERGED',i,'/',len(byfile),flush=True)
     flat = [r for result in results for r in result['records']]
     revised = pd.DataFrame(flat)
-    revised.to_csv(output/'layer2/sequence_index.csv',index=False)
-    fingerprint = sha256_file(output/'layer2/token_dictionary.csv')
+    revised.to_csv(os.path.join(output, 'layer2/sequence_index.csv'),index=False)
+    fingerprint = file_signature(os.path.join(output, 'layer2/token_dictionary.csv'))
     counts = {f'events:{sp}':int(revised.loc[revised.split.eq(sp),'row_count'].sum()) for sp in ['train','val','test']}
-    write_json(output/'layer2/complete.json',dict(fingerprint=fingerprint,sequences=len(revised),audit=counts))
-    write_json(output/'layer2/vocab_complete.json',dict(fingerprint=fingerprint,vocabulary_size=len(dictionary),
-        train_events=counts['events:train'],dictionary_sha256=sha256_file(output/'layer2/token_dictionary.csv'),
-        bins_sha256=sha256_file(output/'layer2/numeric_bins.json')))
-    target = output/old.name
-    target.mkdir(exist_ok=True)
+    write_json(os.path.join(output, 'layer2/complete.json'),dict(fingerprint=fingerprint,sequences=len(revised),audit=counts))
+    write_json(os.path.join(output, 'layer2/vocab_complete.json'),dict(fingerprint=fingerprint,vocabulary_size=len(dictionary),
+        train_events=counts['events:train'],dictionary_signature=file_signature(os.path.join(output, 'layer2/token_dictionary.csv')),
+        bins_signature=file_signature(os.path.join(output, 'layer2/numeric_bins.json'))))
+    target = os.path.join(output, os.path.basename(old))
+    os.makedirs(target, exist_ok=True)
     # Preserve age-anchor decimal strings verbatim: a float read/write cycle
     # can shift the old ages by an ULP and invalidate exact numeric histories.
-    old_segments = pd.read_csv(old/'segments.csv',dtype=str,keep_default_na=False)
+    old_segments = pd.read_csv(os.path.join(old, 'segments.csv'),dtype=str,keep_default_na=False)
     segment_data = revised.set_index('sequence_id')
     old_segments['row_start'] = segment_data.loc[old_segments.source_sequence_id,'row_start'].to_numpy()
     old_segments['row_count'] = segment_data.loc[old_segments.source_sequence_id,'row_count'].to_numpy()
-    old_segments.to_csv(target/'segments.csv',index=False)
-    patient_index = pd.read_csv(old/'sequence_index.csv',dtype=str,keep_default_na=False)
+    old_segments.to_csv(os.path.join(target, 'segments.csv'),index=False)
+    patient_index = pd.read_csv(os.path.join(old, 'sequence_index.csv'),dtype=str,keep_default_na=False)
     sizes = old_segments.groupby('sequence_id').row_count.sum()
     patient_index['row_count'] = sizes.loc[patient_index.sequence_id].to_numpy()
-    patient_index.to_csv(target/'sequence_index.csv',index=False)
+    patient_index.to_csv(os.path.join(target, 'sequence_index.csv'),index=False)
     adapter['shard_signatures'] = {r['file']:r['signature'] for r in results}
-    adapter['dictionary_sha256'] = sha256_file(output/'layer2/token_dictionary.csv')
-    adapter['layer2_dir'] = str(output/'layer2')
-    torch.save(adapter,target/'adapter.pt')
-    write_json(target/'complete.json',dict(format='ehr_state.sharded_ntp.v1',time_unit='days',
+    adapter['dictionary_signature'] = file_signature(os.path.join(output, 'layer2/token_dictionary.csv'))
+    adapter['layer2_dir'] = str(os.path.join(output, 'layer2'))
+    torch.save(adapter,os.path.join(target, 'adapter.pt'))
+    write_json(os.path.join(target, 'complete.json'),dict(format='ehr_state.sharded_ntp.v1',time_unit='days',
         sequence_granularity='mixed',sequence_granularity_by_dataset={'mimic_iv':'patient','eicu':'hospital_admission'},
-        sha256={f:sha256_file(target/f) for f in ['adapter.pt','sequence_index.csv','segments.csv']}))
-    write_json(output/'build_complete.json',dict(source=str(source),vocab_size=len(dictionary),new_tokens=len(extra),
+        signature={f:file_signature(os.path.join(target, f)) for f in ['adapter.pt','sequence_index.csv','segments.csv']}))
+    write_json(os.path.join(output, 'build_complete.json'),dict(source=str(source),vocab_size=len(dictionary),new_tokens=len(extra),
         added_diagnoses=sum(r['added'] for r in results),unknown_diagnoses=sum(r['unknown'] for r in results),
         preserved_events=int(index.row_count.astype('int64').sum()),audit=dict(audit),events_by_split=counts))
     print('DIAGNOSES_COMPLETE',flush=True)
@@ -263,7 +263,7 @@ def prepare(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ['source-cache','output-cache','mimic-raw','eicu-raw']:
-        p.add_argument('--'+name,type=Path,required=True)
+        p.add_argument('--'+name, required=True)
     p.add_argument('--workers',type=int,default=16)
     prepare(p.parse_args())
 

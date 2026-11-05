@@ -12,13 +12,11 @@ import bisect
 import csv
 import fcntl
 import gzip
-import hashlib
 import json
 import math
 import os
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
@@ -28,7 +26,7 @@ from tqdm import tqdm
 from ehr_state.datasets.mimic_iv.dataset import build_timeline_rows
 from ehr_state.datasets.mimic_iv.event_context import age_at_time, event_context
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
-from ehr_state.utils import sha256_file as sha
+from ehr_state.utils import file_signature, glob_paths, matches_signature, read_text, write_text
 
 AUX = {
     "labtypeid",
@@ -98,23 +96,23 @@ def rows(path):
 
 
 def atomic_json(path, obj):
-    path = Path(path)
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
-    temp.replace(path)
+    path = os.fspath(path)
+    temp = os.fspath(path) + ".tmp"
+    write_text(temp, json.dumps(obj, ensure_ascii=False, indent=2) + "\n")
+    os.replace(temp, path)
 
 
 def atomic_parquet(path, table, metadata):
-    path = Path(path)
-    temp = path.with_suffix(".tmp")
+    path = os.fspath(path)
+    temp = (os.path.splitext(path)[0] + ".tmp")
     table = table.replace_schema_metadata({b"cache": json.dumps(metadata).encode()})
     pq.write_table(table, temp, compression="zstd")
-    temp.replace(path)
+    os.replace(temp, path)
 
 
 class Catalog:
     def __init__(self, path, index_mapping):
-        data = json.loads(Path(path).read_text())
+        data = json.loads(read_text(os.fspath(path)))
         self.index = {"eicu": defaultdict(set), "mimic_iv": defaultdict(set)}
         self.domains = defaultdict(set)
         self.lab = defaultdict(set)
@@ -184,19 +182,19 @@ class Catalog:
 def initialize(config, tokens=False):
     global CFG, MAPPING, PEOPLE, SPLITS, CONTEXTS, TOKENS, EDGES
     CFG = config
-    root = Path(config["workspace_root"])
-    MAPPING = Catalog(config["catalog"], root / "mimic-iv-3.1_tabular/index_mapping")
+    root = os.fspath(config["workspace_root"])
+    MAPPING = Catalog(config["catalog"], os.path.join(root, "mimic-iv-3.1_tabular/index_mapping"))
     PEOPLE = {
         r["patientunitstayid"]: (r["uniquepid"], r["patienthealthsystemstayid"])
         for r in rows(config["eicu_patients"])
     }
     SPLITS, CONTEXTS = {}, {}
     for split in ("train", "val", "test"):
-        for r in rows(root / f"input/metadata/splits/mimic_iv/{split}.csv"):
+        for r in rows(os.path.join(root, f"input/metadata/splits/mimic_iv/{split}.csv")):
             key = ("mimic_iv", r["patient_id"])
             assert key not in SPLITS, key
             SPLITS[key] = split
-        for r in rows(root / f"input/tasks/pretraining/eicu/indices/sample_info_{split}.csv"):
+        for r in rows(os.path.join(root, f"input/tasks/pretraining/eicu/indices/sample_info_{split}.csv")):
             key = ("eicu", r["patient_id"])
             assert key not in SPLITS or SPLITS[key] == split, key
             SPLITS[key] = split
@@ -205,15 +203,15 @@ def initialize(config, tokens=False):
             assert stay in PEOPLE and PEOPLE[stay][0] == r["patient_id"], stay
             CONTEXTS[stay] = (float(r["context_begin"]), float(r["context_end"]))
     if tokens:
-        directory = Path(config["output"]) / "layer2"
+        directory = os.path.join(os.fspath(config["output"]), "layer2")
         TOKENS = {
             (r["code"], r["value_token"], r["unit"]): int(r["id"])
-            for r in rows(directory / "token_dictionary.csv")
+            for r in rows(os.path.join(directory, "token_dictionary.csv"))
             if r["kind"] != "special"
         }
         EDGES = {
             (r["code"], r["unit"]): r["edges"]
-            for r in json.loads((directory / "numeric_bins.json").read_text())
+            for r in json.loads(read_text(os.path.join(directory, "numeric_bins.json")))
         }
 
 
@@ -259,7 +257,7 @@ def retained_blocks(path, audit):
 
 
 def standard_file(ds, path):
-    source_id = Path(path).stem
+    source_id = os.path.splitext(os.path.basename(path))[0]
     output, audit = [], Counter()
     if ds == "eicu":
         person, encounter = PEOPLE.get(source_id, ("", ""))
@@ -381,9 +379,9 @@ def standard_file(ds, path):
 
 def standard_job(job):
     ds, part, files = job
-    target = Path(CFG["output"]) / "layer1" / f"{ds}.{part:05}.parquet"
+    target = os.path.join(os.fspath(CFG["output"]), "layer1", f"{ds}.{part:05}.parquet")
     # Atomic file with embedded metadata is both data and completion checkpoint.
-    if target.exists():
+    if os.path.exists(target):
         metadata = json.loads(pq.read_metadata(target).metadata[b"cache"])
         assert metadata["fingerprint"] == CFG["fingerprint"]
         return metadata["audit"]
@@ -461,8 +459,8 @@ FREQ_SCHEMA = pa.schema(
 
 
 def fit_job(path):
-    target = Path(CFG["output"]) / "layer2/fit" / Path(path).name
-    if target.exists():
+    target = os.path.join(os.fspath(CFG["output"]), "layer2/fit", os.path.basename(path))
+    if os.path.exists(target):
         metadata = json.loads(pq.read_metadata(target).metadata[b"cache"])
         if metadata["fingerprint"] != CFG["fingerprint"]:
             raise ValueError("Train histogram checkpoint fingerprint mismatch")
@@ -494,16 +492,16 @@ def quantiles(hist):
 
 
 def fit_dictionary(config):
-    directory = Path(config["output"]) / "layer2"
-    if (directory / "vocab_complete.json").exists():
-        marker = json.loads((directory / "vocab_complete.json").read_text())
+    directory = os.path.join(os.fspath(config["output"]), "layer2")
+    if os.path.exists(os.path.join(directory, "vocab_complete.json")):
+        marker = json.loads(read_text(os.path.join(directory, "vocab_complete.json")))
         if marker["fingerprint"] != config["fingerprint"]:
             raise ValueError("Vocabulary fingerprint mismatch")
-        assert marker["dictionary_sha256"] == sha(directory / "token_dictionary.csv")
-        assert marker["bins_sha256"] == sha(directory / "numeric_bins.json")
+        assert matches_signature(os.path.join(directory, "token_dictionary.csv"), marker.get("dictionary_signature"))
+        assert matches_signature(os.path.join(directory, "numeric_bins.json"), marker.get("bins_signature"))
         return
     numeric, literals = defaultdict(Counter), Counter()
-    for path in tqdm(sorted((directory / "fit").glob("*.parquet")), desc="merge train frequencies"):
+    for path in tqdm(sorted(glob_paths(os.path.join(directory, "fit"), "*.parquet")), desc="merge train frequencies"):
         for r in pq.read_table(path).to_pylist():
             if r["kind"] == "numeric":
                 numeric[(r["code"], r["unit"])][float(r["value"])] += r["count"]
@@ -529,26 +527,26 @@ def fit_dictionary(config):
             kinds[key] = "numeric"
             counts[i] += n
         bins.append(dict(code=code, unit=unit, edges=edges, counts=counts))
-    atomic_json(directory / "numeric_bins.json", bins)
-    target = directory / "token_dictionary.csv"
-    temp = target.with_suffix(".tmp")
-    with temp.open("w", newline="") as handle:
+    atomic_json(os.path.join(directory, "numeric_bins.json"), bins)
+    target = os.path.join(directory, "token_dictionary.csv")
+    temp = (os.path.splitext(target)[0] + ".tmp")
+    with open(temp, "w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["id", "code", "value_token", "unit", "kind", "count"])
         writer.writerow([0, "", "[PAD]", "", "special", 0])
         writer.writerow([1, "", "[UNK]", "", "special", 0])
         for i, (key, n) in enumerate(sorted(tokens.items()), 2):
             writer.writerow([i, *key, kinds[key], n])
-    temp.replace(target)
+    os.replace(temp, target)
     atomic_json(
-        directory / "vocab_complete.json",
+        os.path.join(directory, "vocab_complete.json"),
         dict(
             fingerprint=config["fingerprint"],
             vocabulary_size=len(tokens) + 2,
             train_events=sum(tokens.values()),
             numeric_pairs=len(bins),
-            dictionary_sha256=sha(target),
-            bins_sha256=sha(directory / "numeric_bins.json"),
+            dictionary_signature=file_signature(target),
+            bins_signature=file_signature(os.path.join(directory, "numeric_bins.json")),
         ),
     )
 
@@ -570,12 +568,12 @@ TOKEN_SCHEMA = pa.schema(
 
 
 def encode_job(path):
-    directory = Path(CFG["output"]) / "layer2"
-    target = directory / "events" / Path(path).name
-    index_path = directory / "indices" / (Path(path).stem + ".json")
-    if target.exists() and index_path.exists():
+    directory = os.path.join(os.fspath(CFG["output"]), "layer2")
+    target = os.path.join(directory, "events", os.path.basename(path))
+    index_path = os.path.join(directory, "indices", os.path.splitext(os.path.basename(path))[0] + ".json")
+    if os.path.exists(target) and os.path.exists(index_path):
         metadata = json.loads(pq.read_metadata(target).metadata[b"cache"])
-        index_payload = json.loads(index_path.read_text())
+        index_payload = json.loads(read_text(index_path))
         if (
             metadata["fingerprint"] != CFG["fingerprint"]
             or index_payload.get("fingerprint") != CFG["fingerprint"]
@@ -613,7 +611,7 @@ def encode_job(path):
                 split=r["split"],
                 encounter_id=r["encounter_id"],
                 stay_id=r["stay_id"],
-                file="events/" + target.name,
+                file="events/" + os.path.basename(target),
                 row_start=start,
                 row_count=len(records),
             )
@@ -664,60 +662,61 @@ def main():
     args = parser.parse_args()
     if args.workers < 1 or args.files_per_shard < 1 or args.limit < 0:
         parser.error("workers and files-per-shard must be positive; limit must be nonnegative")
-    root = Path(args.workspace_root).resolve()
+    root = os.path.realpath(args.workspace_root)
     config = vars(args).copy()
-    out = Path(args.output)
-    out.mkdir(parents=True, exist_ok=True)
-    lock = (out / ".build.lock").open("a")
+    out = os.fspath(args.output)
+    os.makedirs(out, exist_ok=True)
+    lock = open(os.path.join(out, ".build.lock"), "a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     sources = {
-        "eicu": root / "input/tables/eicu/timeline/patients",
-        "mimic_iv": root / "input/tables/mimic_iv/timeline/patients_ehr",
+        "eicu": os.path.join(root, "input/tables/eicu/timeline/patients"),
+        "mimic_iv": os.path.join(root, "input/tables/mimic_iv/timeline/patients_ehr"),
     }
     from ehr_state.datasets.mimic_iv import dataset, event_mapping
     from ehr_state.datasets.mimic_iv import event_context as context_module
 
-    hashes = {
-        str(p): sha(p)
+    signatures = {
+        str(p): file_signature(p)
         for p in [
-            Path(args.catalog),
-            Path(__file__),
-            Path(dataset.__file__),
-            Path(event_mapping.__file__),
-            Path(context_module.__file__),
-            Path(args.eicu_patients),
+            os.fspath(args.catalog),
+            __file__,
+            os.fspath(dataset.__file__),
+            os.fspath(event_mapping.__file__),
+            os.fspath(context_module.__file__),
+            os.fspath(args.eicu_patients),
         ]
     }
-    for p in sorted((root / "mimic-iv-3.1_tabular/index_mapping").rglob("*")):
-        if p.is_file():
-            hashes[str(p)] = sha(p)
+    mapping_dir = os.path.join(root, "mimic-iv-3.1_tabular/index_mapping")
+    for directory, _, filenames in os.walk(mapping_dir):
+        for name in filenames:
+            path = os.path.join(directory, name)
+            if os.path.isfile(path):
+                signatures[path] = file_signature(path)
     for split in ("train", "val", "test"):
         for p in [
-            root / f"input/metadata/splits/mimic_iv/{split}.csv",
-            root / f"input/tasks/pretraining/eicu/indices/sample_info_{split}.csv",
+            os.path.join(root, f"input/metadata/splits/mimic_iv/{split}.csv"),
+            os.path.join(root, f"input/tasks/pretraining/eicu/indices/sample_info_{split}.csv"),
         ]:
-            hashes[str(p)] = sha(p)
-    config["fingerprint"] = hashlib.sha256(
-        json.dumps(
-            [
-                hashes,
-                {
-                    k: config[k]
-                    for k in (
-                        "workspace_root",
-                        "eicu_patients",
-                        "catalog",
-                        "limit",
-                        "files_per_shard",
-                    )
-                },
-            ],
-            sort_keys=True,
-        ).encode()
-    ).hexdigest()
-    manifest_path = out / "manifest.json"
-    if manifest_path.exists():
-        manifest = json.loads(manifest_path.read_text())
+            signatures[str(p)] = file_signature(p)
+    config["fingerprint"] = json.dumps(
+        [
+            signatures,
+            {
+                k: config[k]
+                for k in (
+                    "workspace_root",
+                    "eicu_patients",
+                    "catalog",
+                    "limit",
+                    "files_per_shard",
+                )
+            },
+        ],
+        sort_keys=True,
+    )
+    manifest_path = os.path.join(out, "manifest.json")
+    if os.path.exists(manifest_path):
+        manifest = json.loads(read_text(manifest_path))
         assert manifest["fingerprint"] == config["fingerprint"], (
             "Inputs or builder changed: use a new cache directory"
         )
@@ -728,18 +727,18 @@ def main():
     else:
         inventories = {}
         for ds, root in sources.items():
-            paths = sorted(root.glob("*.parquet"))
+            paths = sorted(glob_paths(root, "*.parquet"))
             if not paths:
                 raise ValueError(f"No preprocessed patient files for {ds}")
             if args.limit:
                 paths = paths[: args.limit]
             inventories[ds] = []
             for p in tqdm(paths, desc="inventory " + ds, unit="files"):
-                stat = p.stat()
+                stat = os.stat(p)
                 inventories[ds].append([str(p), stat.st_size, stat.st_mtime_ns])
         manifest = dict(
             fingerprint=config["fingerprint"],
-            hashes=hashes,
+            signatures=signatures,
             sources=inventories,
             scope="eICU: existing pretraining contexts/splits. MIMIC: existing patient splits, one sequence per nonempty hadm_id; no unassigned patients used for training.",
             schema_version=2,
@@ -747,9 +746,9 @@ def main():
             smoke_limit=args.limit,
         )
         atomic_json(manifest_path, manifest)
-    atomic_json(out / "resolved_config.json", config)
+    atomic_json(os.path.join(out, "resolved_config.json"), config)
     print("Output:", out, "fingerprint:", config["fingerprint"], flush=True)
-    (out / "layer1").mkdir(exist_ok=True)
+    os.makedirs(os.path.join(out, "layer1"), exist_ok=True)
     jobs = [
         (ds, i // args.files_per_shard, files[i : i + args.files_per_shard])
         for ds, files in manifest["sources"].items()
@@ -759,23 +758,23 @@ def main():
         audit = run_jobs(standard_job, jobs, config, "layer 1 standardize")
         assert audit["source_files"] == sum(len(files) for files in manifest["sources"].values())
         atomic_json(
-            out / "layer1/complete.json",
+            os.path.join(out, "layer1/complete.json"),
             dict(fingerprint=config["fingerprint"], shards=len(jobs), audit=audit),
         )
         print("Layer 1 complete:", audit, flush=True)
     if args.stage in {"tokenize", "all"}:
-        assert (out / "layer1/complete.json").exists(), "Complete layer 1 first"
-        paths = sorted((out / "layer1").glob("*.parquet"))
+        assert os.path.exists(os.path.join(out, "layer1/complete.json")), "Complete layer 1 first"
+        paths = sorted(glob_paths(os.path.join(out, "layer1"), "*.parquet"))
         assert len(paths) == len(jobs)
         for sub in ("fit", "events", "indices"):
-            (out / "layer2" / sub).mkdir(parents=True, exist_ok=True)
+            os.makedirs(os.path.join(out, "layer2", sub), exist_ok=True)
         run_jobs(fit_job, paths, config, "layer 2 train histograms")
         fit_dictionary(config)
         audit = run_jobs(encode_job, paths, config, "layer 2 encode", tokens=True)
-        vocabulary = json.loads((out / "layer2/vocab_complete.json").read_text())
+        vocabulary = json.loads(read_text(os.path.join(out, "layer2/vocab_complete.json")))
         assert audit.get("events:train", 0) == vocabulary["train_events"]
-        target = out / "layer2/sequence_index.csv"
-        with target.with_suffix(".tmp").open("w", newline="") as handle:
+        target = os.path.join(out, "layer2/sequence_index.csv")
+        with open((os.path.splitext(target)[0] + ".tmp"), "w", newline="") as handle:
             writer = csv.DictWriter(
                 handle,
                 fieldnames=[
@@ -792,14 +791,14 @@ def main():
             )
             writer.writeheader()
             seen = set()
-            for path in sorted((out / "layer2/indices").glob("*.json")):
-                for r in json.loads(path.read_text())["sequences"]:
+            for path in sorted(glob_paths(os.path.join(out, "layer2/indices"), "*.json")):
+                for r in json.loads(read_text(path))["sequences"]:
                     assert r["sequence_id"] not in seen
                     seen.add(r["sequence_id"])
                     writer.writerow(r)
-        target.with_suffix(".tmp").replace(target)
+        os.replace((os.path.splitext(target)[0] + ".tmp"), target)
         atomic_json(
-            out / "layer2/complete.json",
+            os.path.join(out, "layer2/complete.json"),
             dict(fingerprint=config["fingerprint"], audit=audit, sequences=len(seen)),
         )
         print("Layer 2 complete:", audit, flush=True)

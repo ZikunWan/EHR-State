@@ -7,10 +7,10 @@ import bisect
 import csv
 import json
 import math
+import os
 import shutil
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -26,6 +26,7 @@ from ehr_state.preprocessing.pretraining.prepare_auxiliary_caches import (
     _build_mts,
     _cutoff_lengths,
 )
+from ehr_state.utils import glob_paths, read_text, write_text
 
 SPLITS = {"train": "train", "val": "validation", "test": "test"}
 TOKEN_SCHEMA = pa.schema(
@@ -52,7 +53,7 @@ TOKEN_SCHEMA = pa.schema(
 
 _TOKENS: dict[tuple[str, str, str], int] = {}
 _BINS: dict[tuple[str, str], list[float]] = {}
-_PATIENT_LAYER2: Path | None = None
+_PATIENT_LAYER2: str | None = None
 
 
 def _text(value) -> str:
@@ -63,16 +64,16 @@ def _text(value) -> str:
 
 def _initialize_patient_encoder(vocabulary: str, bins: str, layer2: str) -> None:
     global _TOKENS, _BINS, _PATIENT_LAYER2
-    with Path(vocabulary).open(newline="") as handle:
+    with open(os.fspath(vocabulary), newline="") as handle:
         _TOKENS = {
             (row["code"], row["value_token"], row["unit"]): int(row["id"])
             for row in csv.DictReader(handle)
         }
     _BINS = {
         (row["code"], row["unit"]): [float(value) for value in row["edges"]]
-        for row in json.loads(Path(bins).read_text())
+        for row in json.loads(read_text(os.fspath(bins)))
     }
-    _PATIENT_LAYER2 = Path(layer2)
+    _PATIENT_LAYER2 = os.fspath(layer2)
 
 
 def _event_token(code: str, unit: str, numeric, text: str) -> int:
@@ -84,21 +85,21 @@ def _event_token(code: str, unit: str, numeric, text: str) -> int:
     return _TOKENS.get((code, value, unit), 1)
 
 
-def _copy_from_temporary(temporary: Path, target: Path) -> None:
+def _copy_from_temporary(temporary: str, target: str) -> None:
     shutil.copyfile(temporary, target)
-    temporary.unlink()
+    os.unlink(temporary)
 
 
 def _encode_patient_shard(source_name: str) -> tuple[list[dict], str, list[int]]:
     assert _PATIENT_LAYER2 is not None
-    source = Path(source_name)
-    target = _PATIENT_LAYER2 / "events" / source.name
-    index_path = _PATIENT_LAYER2 / "indices" / f"{source.stem}.json"
-    if target.exists() and index_path.exists():
-        stat = target.stat()
+    source = os.fspath(source_name)
+    target = os.path.join(_PATIENT_LAYER2, "events", os.path.basename(source))
+    index_path = os.path.join(_PATIENT_LAYER2, "indices", f"{os.path.splitext(os.path.basename(source))[0]}.json")
+    if os.path.exists(target) and os.path.exists(index_path):
+        stat = os.stat(target)
         return (
-            json.loads(index_path.read_text()),
-            f"events/{source.name}",
+            json.loads(read_text(index_path)),
+            f"events/{os.path.basename(source)}",
             [
                 stat.st_size,
                 stat.st_mtime_ns,
@@ -171,39 +172,39 @@ def _encode_patient_shard(source_name: str) -> tuple[list[dict], str, list[int]]
                 "split": _text(patient.iloc[0]["split"]),
                 "encounter_id": "",
                 "stay_id": "",
-                "file": f"events/{source.name}",
+                "file": f"events/{os.path.basename(source)}",
                 "row_start": start,
                 "row_count": len(patient),
                 "initial_count": int((patient["time"] == first).sum()),
             }
         )
 
-    temporary = target.with_suffix(".tmp")
+    temporary = (os.path.splitext(target)[0] + ".tmp")
     pq.write_table(
         pa.Table.from_pylist(encoded, schema=TOKEN_SCHEMA), temporary, compression="zstd"
     )
     _copy_from_temporary(temporary, target)
-    temporary_index = index_path.with_suffix(".tmp")
-    temporary_index.write_text(json.dumps(index_rows))
+    temporary_index = (os.path.splitext(index_path)[0] + ".tmp")
+    write_text(temporary_index, json.dumps(index_rows))
     _copy_from_temporary(temporary_index, index_path)
-    stat = target.stat()
-    return index_rows, f"events/{source.name}", [stat.st_size, stat.st_mtime_ns]
+    stat = os.stat(target)
+    return index_rows, f"events/{os.path.basename(source)}", [stat.st_size, stat.st_mtime_ns]
 
 
-def build_patient_cache(ntp_sequence_dir: Path, output_root: Path, workers: int) -> Path:
-    adapter_dir = output_root / "adapter"
-    complete = adapter_dir / "complete.json"
-    if complete.exists():
+def build_patient_cache(ntp_sequence_dir: str, output_root: str, workers: int) -> str:
+    adapter_dir = os.path.join(output_root, "adapter")
+    complete = os.path.join(adapter_dir, "complete.json")
+    if os.path.exists(complete):
         return adapter_dir
-    layer1 = ntp_sequence_dir.parent / "layer1"
-    sources = sorted(layer1.glob("mimic_iv.*.parquet"))
+    layer1 = os.path.join((os.path.dirname(ntp_sequence_dir) or "."), "layer1")
+    sources = sorted(glob_paths(layer1, "mimic_iv.*.parquet"))
     if not sources:
         raise FileNotFoundError(f"No local MIMIC-IV layer-1 shards found under {layer1}")
-    layer2 = output_root / "layer2"
-    (layer2 / "events").mkdir(parents=True, exist_ok=True)
-    (layer2 / "indices").mkdir(parents=True, exist_ok=True)
-    vocabulary = ntp_sequence_dir.parent / "layer2/token_dictionary.csv"
-    bins = ntp_sequence_dir.parent / "layer2/numeric_bins.json"
+    layer2 = os.path.join(output_root, "layer2")
+    os.makedirs(os.path.join(layer2, "events"), exist_ok=True)
+    os.makedirs(os.path.join(layer2, "indices"), exist_ok=True)
+    vocabulary = os.path.join((os.path.dirname(ntp_sequence_dir) or "."), "layer2/token_dictionary.csv")
+    bins = os.path.join((os.path.dirname(ntp_sequence_dir) or "."), "layer2/numeric_bins.json")
 
     records, signatures = [], {}
     with ProcessPoolExecutor(
@@ -220,46 +221,44 @@ def build_patient_cache(ntp_sequence_dir: Path, output_root: Path, workers: int)
             records.extend(rows)
             signatures[filename] = signature
 
-    adapter_dir.mkdir(parents=True, exist_ok=True)
-    index_path = adapter_dir / "sequence_index.csv"
-    temporary_index = index_path.with_suffix(".tmp")
-    with temporary_index.open("w", newline="") as handle:
+    os.makedirs(adapter_dir, exist_ok=True)
+    index_path = os.path.join(adapter_dir, "sequence_index.csv")
+    temporary_index = (os.path.splitext(index_path)[0] + ".tmp")
+    with open(temporary_index, "w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(records[0]))
         writer.writeheader()
         writer.writerows(records)
     _copy_from_temporary(temporary_index, index_path)
 
-    adapter = torch.load(ntp_sequence_dir / "adapter.pt", map_location="cpu", weights_only=False)
+    adapter = torch.load(os.path.join(ntp_sequence_dir, "adapter.pt"), map_location="cpu", weights_only=False)
     adapter["metadata"] = dict(adapter["metadata"], sequence_granularity="patient")
     adapter["shard_signatures"] = signatures
-    temporary_adapter = (adapter_dir / "adapter.pt").with_suffix(".tmp")
+    temporary_adapter = (os.path.splitext(os.path.join(adapter_dir, "adapter.pt"))[0] + ".tmp")
     torch.save(adapter, temporary_adapter)
-    _copy_from_temporary(temporary_adapter, adapter_dir / "adapter.pt")
-    complete.write_text(
-        json.dumps(
+    _copy_from_temporary(temporary_adapter, os.path.join(adapter_dir, "adapter.pt"))
+    write_text(complete, json.dumps(
             {
                 "format": "ehr_state.sharded_ntp.v1",
                 "sequences": len(records),
-                "source": str(layer1.resolve()),
+                "source": os.path.realpath(layer1),
             },
             indent=2,
         )
-        + "\n"
-    )
+        + "\n")
     return adapter_dir
 
 
-def _sequence_map(index_path: Path) -> dict[str, tuple[int, int]]:
+def _sequence_map(index_path: str) -> dict[str, tuple[int, int]]:
     frame = pd.read_csv(index_path, dtype={"subject_id": str}, keep_default_na=False)
     return {
         str(row["subject_id"]): (index, int(row["row_count"])) for index, row in frame.iterrows()
     }
 
 
-def _classification_spec(path: Path) -> dict:
-    keys = [f"{path.stem}:0", f"{path.stem}:1"]
+def _classification_spec(path: str) -> dict:
+    keys = [f"{os.path.splitext(os.path.basename(path))[0]}:0", f"{os.path.splitext(os.path.basename(path))[0]}:1"]
     return {
-        "name": path.stem,
+        "name": os.path.splitext(os.path.basename(path))[0],
         "type": "classification",
         "prototype_keys": keys,
         "binary": True,
@@ -276,7 +275,7 @@ def _append(columns, name: str, values, dtype) -> None:
 
 def _add_task_file(
     columns,
-    path: Path,
+    path: str,
     task_id: int,
     sequence_map: dict[str, tuple[int, int]],
     cutoff_lengths: dict[int, dict[int, int]],
@@ -323,26 +322,26 @@ def _payload(columns, task_specs: list[dict]) -> dict:
     }
 
 
-def build(root: Path, workers: int, ntp_sequence_dir: Path) -> Path:
+def build(root: str, workers: int, ntp_sequence_dir: str) -> str:
     patient_adapter = build_patient_cache(
-        ntp_sequence_dir, root / "input/cache/ehr_bench/patient", workers
+        ntp_sequence_dir, os.path.join(root, "input/cache/ehr_bench/patient"), workers
     )
-    tasks_root = root / "input/tasks"
-    class_root = tasks_root / "classification/mimic_iv"
+    tasks_root = os.path.join(root, "input/tasks")
+    class_root = os.path.join(tasks_root, "classification/mimic_iv")
     task_files = {
         split: [
-            path for path in sorted((class_root / split).glob("*.csv")) if path.stem in TASK_INFO
+            path for path in sorted(glob_paths(os.path.join(class_root, split), "*.csv")) if os.path.splitext(os.path.basename(path))[0] in TASK_INFO
         ]
         for split in SPLITS
     }
     task_specs = [_classification_spec(path) for path in task_files["train"]]
     task_ids = {spec["name"]: index for index, spec in enumerate(task_specs)}
-    sequence_map = _sequence_map(patient_adapter / "sequence_index.csv")
+    sequence_map = _sequence_map(os.path.join(patient_adapter, "sequence_index.csv"))
     files = [path for paths in task_files.values() for path in paths]
     cutoff_lengths = _cutoff_lengths(patient_adapter, files, sequence_map)
 
     source_adapter = torch.load(
-        patient_adapter / "adapter.pt", map_location="cpu", weights_only=False
+        os.path.join(patient_adapter, "adapter.pt"), map_location="cpu", weights_only=False
     )
     metadata = dict(source_adapter["metadata"])
     metadata.update(
@@ -350,27 +349,27 @@ def build(root: Path, workers: int, ntp_sequence_dir: Path) -> Path:
         candidate_vocab={},
         benchmark="ehr_bench",
         global_sequence_index=True,
-        sequence_cache=str(patient_adapter.resolve()),
+        sequence_cache=os.path.realpath(patient_adapter),
     )
     payload = {"metadata": metadata}
     for source_split, target_split in SPLITS.items():
         columns = _empty_columns()
         for path in task_files[source_split]:
-            _add_task_file(columns, path, task_ids[path.stem], sequence_map, cutoff_lengths)
+            _add_task_file(columns, path, task_ids[os.path.splitext(os.path.basename(path))[0]], sequence_map, cutoff_lengths)
         payload[target_split] = _payload(columns, task_specs)
 
-    output = root / "input/cache/ehr_bench/downstream.pt"
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_suffix(".tmp")
+    output = os.path.join(root, "input/cache/ehr_bench/downstream.pt")
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
+    temporary = (os.path.splitext(output)[0] + ".tmp")
     torch.save(payload, temporary)
     _copy_from_temporary(temporary, output)
-    auxiliary = ntp_sequence_dir.parent / "auxiliary"
+    auxiliary = os.path.join((os.path.dirname(ntp_sequence_dir) or "."), "auxiliary")
     _build_mts(
         ntp_sequence_dir,
         patient_adapter,
         tasks_root,
-        auxiliary / "mts.pt",
-        auxiliary / "prototype_texts.json",
+        os.path.join(auxiliary, "mts.pt"),
+        os.path.join(auxiliary, "prototype_texts.json"),
         mimic_cutoff_lengths=cutoff_lengths,
     )
     return output
@@ -378,11 +377,11 @@ def build(root: Path, workers: int, ntp_sequence_dir: Path) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[4])
-    parser.add_argument("--ntp-sequence-dir", type=Path, required=True)
+    parser.add_argument("--root", default=os.path.normpath(os.path.join(os.path.realpath(__file__), '../../../../..')))
+    parser.add_argument("--ntp-sequence-dir", required=True)
     parser.add_argument("--workers", type=int, default=32)
     args = parser.parse_args()
-    print(build(args.root.resolve(), args.workers, args.ntp_sequence_dir.resolve()))
+    print(build(os.path.realpath(args.root), args.workers, os.path.realpath(args.ntp_sequence_dir)))
     return 0
 
 

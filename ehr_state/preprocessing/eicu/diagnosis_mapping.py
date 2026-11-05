@@ -3,32 +3,27 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections import Counter, defaultdict
 from importlib.resources import files
-from pathlib import Path
-from typing import BinaryIO
 
 import pandas as pd
 
 logger = logging.getLogger(__name__)
 
 
-def _mapping_input(path: Path | None, file_name: str) -> Path | BinaryIO:
+def _read_mapping(path: str | os.PathLike[str] | None, file_name: str) -> pd.DataFrame:
     if path is not None:
-        if not path.is_file():
+        if not os.path.isfile(path):
             raise FileNotFoundError(f"Diagnosis mapping file not found: {path}")
-        return path
-    return files("ehr_state.resources.eicu").joinpath(file_name).open("rb")
+        return pd.read_csv(path, dtype=str)
+    with files("ehr_state.resources.eicu").joinpath(file_name).open("rb") as handle:
+        return pd.read_csv(handle, dtype=str)
 
 
-def load_ccs_mapping(path: Path | None = None) -> dict[str, int]:
+def load_ccs_mapping(path: str | os.PathLike[str] | None = None) -> dict[str, int]:
     """Load ICD-9-CM to zero-indexed CCS level-one mappings."""
-    mapping_input = _mapping_input(path, "ccs_multi_dx_tool_2015.csv")
-    try:
-        frame = pd.read_csv(mapping_input, dtype=str)
-    finally:
-        if not isinstance(mapping_input, Path):
-            mapping_input.close()
+    frame = _read_mapping(path, "ccs_multi_dx_tool_2015.csv")
 
     code_column = "'ICD-9-CM CODE'"
     category_column = "'CCS LVL 1'"
@@ -46,14 +41,9 @@ def load_ccs_mapping(path: Path | None = None) -> dict[str, int]:
     return mapping
 
 
-def load_icd10_to_icd9_mapping(path: Path | None = None) -> dict[str, str]:
+def load_icd10_to_icd9_mapping(path: str | os.PathLike[str] | None = None) -> dict[str, str]:
     """Load ICD-10-CM to ICD-9-CM General Equivalence Mappings."""
-    mapping_input = _mapping_input(path, "icd10cmtoicd9gem.csv")
-    try:
-        frame = pd.read_csv(mapping_input, dtype=str)
-    finally:
-        if not isinstance(mapping_input, Path):
-            mapping_input.close()
+    frame = _read_mapping(path, "icd10cmtoicd9gem.csv")
     missing_columns = sorted({"icd10cm", "icd9cm"} - set(frame.columns))
     if missing_columns:
         raise ValueError(f"GEM mapping is missing columns: {missing_columns}")

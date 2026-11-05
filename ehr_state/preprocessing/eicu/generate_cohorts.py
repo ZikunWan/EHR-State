@@ -4,37 +4,37 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
 from collections.abc import Sequence
-from pathlib import Path
 
 import pandas as pd
 
 logger = logging.getLogger(__name__)
 
 
-def _patient_path(raw_dir: Path) -> Path:
-    compressed_path = raw_dir / "patient.csv.gz"
-    plain_path = raw_dir / "patient.csv"
-    if compressed_path.is_file():
+def _patient_path(raw_dir: str) -> str:
+    compressed_path = os.path.join(raw_dir, "patient.csv.gz")
+    plain_path = os.path.join(raw_dir, "patient.csv")
+    if os.path.isfile(compressed_path):
         return compressed_path
-    if plain_path.is_file():
+    if os.path.isfile(plain_path):
         return plain_path
     raise FileNotFoundError(
         f"Required eICU patient table not found: {compressed_path} or {plain_path}"
     )
 
 
-def _write_csv(frame: pd.DataFrame, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _write_csv(frame: pd.DataFrame, path: str) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
     frame.to_csv(temporary_path, index=False)
     shutil.copyfile(temporary_path, path)
-    temporary_path.unlink()
+    os.unlink(temporary_path)
 
 
 def generate_cohorts(
-    raw_dir: Path,
+    raw_dir: str,
     *,
     minimum_age: int,
     maximum_age: int | None,
@@ -130,8 +130,8 @@ def generate_cohorts(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate the eICU benchmark cohort.")
-    parser.add_argument("--raw-dir", type=Path, required=True)
-    parser.add_argument("--output-path", type=Path, required=True)
+    parser.add_argument("--raw-dir", required=True)
+    parser.add_argument("--output-path", required=True)
     parser.add_argument("--minimum-age", type=int, default=18)
     parser.add_argument("--maximum-age", type=int)
     parser.add_argument("--observation-hours", type=int, default=12)

@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
 import math
+import os
 import shutil
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -18,6 +17,7 @@ import torch
 from tqdm.auto import tqdm
 
 from ehr_state.preprocessing.embed_semantics import encode_texts
+from ehr_state.utils import glob_paths
 
 logger = logging.getLogger(__name__)
 
@@ -37,70 +37,51 @@ def _is_numeric(text: str) -> bool:
     return True
 
 
-def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    with temporary_path.open("w", encoding="utf-8") as output_file:
+def _write_json(path: str, payload: dict[str, Any]) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as output_file:
         json.dump(payload, output_file, ensure_ascii=False, sort_keys=True)
         output_file.write("\n")
-    temporary_path.replace(path)
+    os.replace(temporary_path, path)
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    with path.open(encoding="utf-8") as input_file:
+def _read_json(path: str) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as input_file:
         payload = json.load(input_file)
     if not isinstance(payload, dict):
         raise ValueError(f"Expected a JSON object in {path}")
     return payload
 
 
-def _save_torch(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _save_torch(path: str, payload: dict[str, Any]) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
     torch.save(payload, temporary_path)
-    temporary_path.replace(path)
+    os.replace(temporary_path, path)
 
 
-def _file_signature(path: Path) -> dict[str, Any]:
-    if not path.is_file():
+def _file_signature(path: str) -> dict[str, Any]:
+    if not os.path.isfile(path):
         raise FileNotFoundError(f"Required input file not found: {path}")
-    stat = path.stat()
+    stat = os.stat(path)
     return {
-        "path": str(path.resolve()),
+        "path": os.path.realpath(path),
         "size": stat.st_size,
         "modified_time_ns": stat.st_mtime_ns,
     }
 
 
-def _hash_texts(texts: Sequence[str]) -> str:
-    digest = hashlib.sha256()
-    for text in texts:
-        encoded = text.encode("utf-8")
-        digest.update(len(encoded).to_bytes(8, byteorder="big"))
-        digest.update(encoded)
-    return digest.hexdigest()
-
-
-def _hash_patient_files(paths: Sequence[Path]) -> str:
-    digest = hashlib.sha256()
-    for path in paths:
-        stat = path.stat()
-        digest.update(path.name.encode("utf-8"))
-        digest.update(stat.st_size.to_bytes(8, byteorder="big"))
-        digest.update(stat.st_mtime_ns.to_bytes(8, byteorder="big"))
-    return digest.hexdigest()
-
-
-def _patient_paths(patient_events_dir: Path) -> list[Path]:
-    if not patient_events_dir.is_dir():
+def _patient_paths(patient_events_dir: str) -> list[str]:
+    if not os.path.isdir(patient_events_dir):
         raise FileNotFoundError(f"eICU patient event directory not found: {patient_events_dir}")
-    paths = sorted(patient_events_dir.glob("*.parquet"))
+    paths = sorted(glob_paths(patient_events_dir, "*.parquet"))
     if not paths:
         raise FileNotFoundError(f"No eICU patient event files found in {patient_events_dir}")
     return paths
 
 
-def _read_patient_events(path: Path) -> list[dict[str, Any]]:
+def _read_patient_events(path: str) -> list[dict[str, Any]]:
     frame = pd.read_parquet(path)
     required_columns = {"time", "item", "code", "value", "unit", "category"}
     missing_columns = sorted(required_columns - set(frame.columns))
@@ -128,7 +109,7 @@ def _harvest_patient_chunk(
     text_values: set[str] = set()
     units: set[str] = set()
     for patient_path in patient_paths:
-        for event in _read_patient_events(Path(patient_path)):
+        for event in _read_patient_events(os.fspath(patient_path)):
             description, event_values, event_units = _event_text(event)
             if description is not None:
                 descriptions.add(description)
@@ -136,7 +117,7 @@ def _harvest_patient_chunk(
             units.update(event_units)
 
     _write_json(
-        Path(output_path),
+        os.fspath(output_path),
         {
             "format": "ehr_state.eicu_text_harvest_part.v1",
             "part_index": part_index,
@@ -149,7 +130,7 @@ def _harvest_patient_chunk(
     return part_index, len(patient_paths)
 
 
-def _catalog_texts(catalog_path: Path) -> tuple[set[str], set[str]]:
+def _catalog_texts(catalog_path: str) -> tuple[set[str], set[str]]:
     frame = pd.read_csv(
         catalog_path,
         usecols=["raw_description", "unit"],
@@ -164,15 +145,15 @@ def _catalog_texts(catalog_path: Path) -> tuple[set[str], set[str]]:
 
 
 def _prepare_harvest(
-    harvest_dir: Path,
+    harvest_dir: str,
     manifest: dict[str, Any],
     *,
     overwrite: bool,
 ) -> None:
-    manifest_path = harvest_dir / "manifest.json"
-    if manifest_path.is_file() and _read_json(manifest_path) == manifest:
+    manifest_path = os.path.join(harvest_dir, "manifest.json")
+    if os.path.isfile(manifest_path) and _read_json(manifest_path) == manifest:
         return
-    if harvest_dir.exists():
+    if os.path.exists(harvest_dir):
         if not overwrite:
             raise ValueError(
                 f"Text-harvest inputs do not match {manifest_path}. "
@@ -183,9 +164,9 @@ def _prepare_harvest(
 
 
 def harvest_texts(
-    patient_paths: Sequence[Path],
-    catalog_path: Path,
-    work_dir: Path,
+    patient_paths: Sequence[str],
+    catalog_path: str,
+    work_dir: str,
     *,
     num_workers: int,
     patients_per_chunk: int,
@@ -195,12 +176,12 @@ def harvest_texts(
         patient_paths[start : start + patients_per_chunk]
         for start in range(0, len(patient_paths), patients_per_chunk)
     ]
-    parts_dir = work_dir / "harvest" / "parts"
-    parts_dir.mkdir(parents=True, exist_ok=True)
+    parts_dir = os.path.join(work_dir, "harvest", "parts")
+    os.makedirs(parts_dir, exist_ok=True)
     pending_parts = [
-        (part_index, chunk, parts_dir / f"part_{part_index:06d}.json")
+        (part_index, chunk, os.path.join(parts_dir, f"part_{part_index:06d}.json"))
         for part_index, chunk in enumerate(chunks)
-        if not (parts_dir / f"part_{part_index:06d}.json").is_file()
+        if not os.path.isfile(os.path.join(parts_dir, f"part_{part_index:06d}.json"))
     ]
 
     if pending_parts:
@@ -225,7 +206,7 @@ def harvest_texts(
     text_values: set[str] = set()
     timeline_units: set[str] = set()
     for part_index in range(len(chunks)):
-        part_path = parts_dir / f"part_{part_index:06d}.json"
+        part_path = os.path.join(parts_dir, f"part_{part_index:06d}.json")
         payload = _read_json(part_path)
         if payload.get("format") != "ehr_state.eicu_text_harvest_part.v1":
             raise ValueError(f"Unsupported harvest checkpoint in {part_path}")
@@ -249,9 +230,8 @@ def harvest_texts(
         "catalog_units": sorted(catalog_units),
         "units": sorted(units),
         "all_texts": all_texts,
-        "all_texts_sha256": _hash_texts(all_texts),
     }
-    _write_json(work_dir / "harvest" / "texts.json", vocabulary)
+    _write_json(os.path.join(work_dir, "harvest", "texts.json"), vocabulary)
     logger.info(
         "Harvested %d descriptions, %d text values, and %d units",
         len(descriptions),
@@ -264,7 +244,7 @@ def harvest_texts(
 def generate_embeddings(
     vocabulary: dict[str, Any],
     model_name_or_path: str,
-    output_path: Path,
+    output_path: str,
     *,
     device_name: str,
     batch_size: int,
@@ -295,21 +275,15 @@ def generate_embeddings(
                 "units": len(vocabulary["units"]),
                 "unique_texts": len(texts),
             },
-            "all_texts_sha256": vocabulary["all_texts_sha256"],
         },
     )
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU BioLORD text embeddings.")
-    parser.add_argument(
-        "--patient-events-dir",
-        type=Path,
-        required=True,
-        help="Directory containing this project's GenHPF-style eICU patient events.",
-    )
-    parser.add_argument("--catalog-path", type=Path, required=True)
-    parser.add_argument("--output-path", type=Path, required=True)
+    parser.add_argument("--patient-events-dir", required=True, help="Directory containing this project's GenHPF-style eICU patient events.")
+    parser.add_argument("--catalog-path", required=True)
+    parser.add_argument("--output-path", required=True)
     parser.add_argument("--model-name-or-path", default="FremyCompany/BioLORD-2023")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--num-workers", type=int, default=4)
@@ -330,11 +304,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     }.items():
         if value < 1:
             raise ValueError(f"{argument} must be positive")
-    if args.output_path.suffix != ".pt":
+    if os.path.splitext(args.output_path)[1] != ".pt":
         raise ValueError("--output-path must end with .pt")
     if args.device.startswith("cuda") and not torch.cuda.is_available():
         raise RuntimeError("CUDA was requested but is not available")
-    if args.output_path.exists() and not args.overwrite:
+    if os.path.exists(args.output_path) and not args.overwrite:
         raise FileExistsError(
             f"Output already exists: {args.output_path}. Use --overwrite to replace it."
         )
@@ -342,15 +316,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     patient_paths = _patient_paths(args.patient_events_dir)
     manifest = {
         "format": "ehr_state.eicu_text_harvest.v1",
-        "patient_events_dir": str(args.patient_events_dir.resolve()),
+        "patient_events_dir": os.path.realpath(args.patient_events_dir),
         "patient_count": len(patient_paths),
-        "patient_files_sha256": _hash_patient_files(patient_paths),
+        "patient_files_signature": [_file_signature(path) for path in patient_paths],
         "catalog": _file_signature(args.catalog_path),
         "patients_per_chunk": args.patients_per_chunk,
         "text_value_rule": "nonempty and nonnumeric",
     }
-    work_dir = args.output_path.with_suffix(".work")
-    _prepare_harvest(work_dir / "harvest", manifest, overwrite=args.overwrite)
+    work_dir = (os.path.splitext(args.output_path)[0] + ".work")
+    _prepare_harvest(os.path.join(work_dir, "harvest"), manifest, overwrite=args.overwrite)
     vocabulary = harvest_texts(
         patient_paths,
         args.catalog_path,

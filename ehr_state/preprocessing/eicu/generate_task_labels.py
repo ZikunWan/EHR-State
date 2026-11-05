@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import shutil
 from collections.abc import Sequence
-from pathlib import Path
 
 import pandas as pd
 
@@ -28,22 +28,22 @@ def _parse_tasks(value: str) -> tuple[str, ...]:
     return tasks
 
 
-def _write_csv(frame: pd.DataFrame, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _write_csv(frame: pd.DataFrame, path: str) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
     frame.to_csv(temporary_path, index=False)
     shutil.copyfile(temporary_path, path)
-    temporary_path.unlink()
+    os.unlink(temporary_path)
 
 
-def _write_classes(categories: Sequence[str], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    with temporary_path.open("w", encoding="utf-8") as output_file:
+def _write_classes(categories: Sequence[str], path: str) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as output_file:
         for category_id, category in enumerate(categories):
             output_file.write(f"{category_id}\t{category}\n")
     shutil.copyfile(temporary_path, path)
-    temporary_path.unlink()
+    os.unlink(temporary_path)
 
 
 def _encode_categories(values: pd.Series, name: str) -> tuple[pd.Series, tuple[str, ...]]:
@@ -58,7 +58,7 @@ def _encode_categories(values: pd.Series, name: str) -> tuple[pd.Series, tuple[s
 
 def generate_task_labels(
     cohorts: pd.DataFrame,
-    raw_dir: Path,
+    raw_dir: str,
     tasks: Sequence[str],
     *,
     observation_hours: int,
@@ -66,7 +66,7 @@ def generate_task_labels(
     prediction_hours: int,
     long_term_prediction_hours: int,
     chunk_size: int,
-    output_dir: Path,
+    output_dir: str,
 ) -> pd.DataFrame:
     """Create labels without adding supervision-only rows to patient Timelines."""
     required_columns = {
@@ -130,7 +130,7 @@ def generate_task_labels(
         values.loc[labeled["IN_ICU_MORTALITY"].eq(True)] = "IN_ICU_MORTALITY"
         values.loc[in_hospital_mortality] = "IN_HOSPITAL_MORTALITY"
         labeled["final_acuity"], categories = _encode_categories(values, "final_acuity")
-        _write_classes(categories, output_dir / "final_acuity_classes.tsv")
+        _write_classes(categories, os.path.join(output_dir, "final_acuity_classes.tsv"))
 
     if "imminent_discharge" in tasks:
         is_discharged = labeled["DISCHTIME"].between(
@@ -140,7 +140,7 @@ def generate_task_labels(
         values.loc[is_discharged] = labeled.loc[is_discharged, "HOS_DISCHARGE_LOCATION"]
         values.loc[is_discharged & (is_death | in_hospital_mortality)] = "Death"
         labeled["imminent_discharge"], categories = _encode_categories(values, "imminent_discharge")
-        _write_classes(categories, output_dir / "imminent_discharge_classes.tsv")
+        _write_classes(categories, os.path.join(output_dir, "imminent_discharge_classes.tsv"))
 
     for task_name in ("creatinine", "bilirubin", "platelets", "wbc"):
         if task_name not in tasks:
@@ -167,9 +167,9 @@ def generate_task_labels(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU downstream-task labels.")
-    parser.add_argument("--raw-dir", type=Path, required=True)
-    parser.add_argument("--cohorts-path", type=Path, required=True)
-    parser.add_argument("--output-path", type=Path, required=True)
+    parser.add_argument("--raw-dir", required=True)
+    parser.add_argument("--cohorts-path", required=True)
+    parser.add_argument("--output-path", required=True)
     parser.add_argument("--tasks", type=_parse_tasks, default=default_tasks)
     parser.add_argument("--observation-hours", type=int, default=12)
     parser.add_argument("--gap-hours", type=int, default=12)
@@ -201,7 +201,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prediction_hours=args.prediction_hours,
         long_term_prediction_hours=args.long_term_prediction_hours,
         chunk_size=args.chunk_size,
-        output_dir=args.output_path.parent,
+        output_dir=(os.path.dirname(args.output_path) or "."),
     )
     _write_csv(labels, args.output_path)
     logger.info("Saved labels for %d ICU stays to %s", len(labels), args.output_path)

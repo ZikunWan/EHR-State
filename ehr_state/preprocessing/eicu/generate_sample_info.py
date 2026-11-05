@@ -6,10 +6,10 @@ import argparse
 import json
 import logging
 import math
+import os
 import shutil
 from collections import Counter
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -30,28 +30,28 @@ def _parse_tasks(value: str) -> tuple[str, ...]:
     return tasks
 
 
-def _write_json(records: Sequence[dict[str, Any]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    with temporary_path.open("w", encoding="utf-8") as output_file:
+def _write_json(records: Sequence[dict[str, Any]], path: str) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as output_file:
         json.dump(records, output_file, ensure_ascii=False, indent=2)
         output_file.write("\n")
     shutil.copyfile(temporary_path, path)
-    temporary_path.unlink()
+    os.unlink(temporary_path)
 
 
-def _write_csv(frame: pd.DataFrame, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _write_csv(frame: pd.DataFrame, path: str) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
     frame.to_csv(temporary_path, index=False)
     shutil.copyfile(temporary_path, path)
-    temporary_path.unlink()
+    os.unlink(temporary_path)
 
 
-def load_patient_splits(directory: Path) -> dict[str, str]:
+def load_patient_splits(directory: str) -> dict[str, str]:
     patient_split = {}
     for split in ("train", "val", "test"):
-        frame = pd.read_csv(directory / f"{split}.csv", dtype={"patient_id": str})
+        frame = pd.read_csv(os.path.join(directory, f"{split}.csv"), dtype={"patient_id": str})
         patient_split.update(dict.fromkeys(frame["patient_id"].astype(str), split))
     return patient_split
 
@@ -165,38 +165,38 @@ def write_sample_indexes(
     classification_samples: Sequence[dict[str, Any]],
     pretraining_samples: Sequence[dict[str, Any]],
     *,
-    sample_info_dir: Path,
-    classification_index_dir: Path,
-    pretraining_index_dir: Path,
+    sample_info_dir: str,
+    classification_index_dir: str,
+    pretraining_index_dir: str,
 ) -> None:
     """Atomically write shared sample metadata and task-specific CSV indexes."""
     classification_frame = pd.DataFrame(classification_samples)
     pretraining_frame = pd.DataFrame(pretraining_samples)
-    _write_csv(classification_frame, sample_info_dir / "sample_info_all.csv")
+    _write_csv(classification_frame, os.path.join(sample_info_dir, "sample_info_all.csv"))
 
     for split in ("train", "val", "test"):
         split_records = [record for record in classification_samples if record["split"] == split]
-        _write_json(split_records, sample_info_dir / f"sample_info_{split}.json")
+        _write_json(split_records, os.path.join(sample_info_dir, f"sample_info_{split}.json"))
         split_frame = classification_frame[classification_frame["split"] == split]
         for task_name, task_frame in split_frame.groupby("task_name", sort=True):
-            _write_csv(task_frame, classification_index_dir / split / f"{task_name}.csv")
+            _write_csv(task_frame, os.path.join(classification_index_dir, split, f"{task_name}.csv"))
 
         pretraining_split = pretraining_frame[pretraining_frame["split"] == split]
-        _write_csv(pretraining_split, pretraining_index_dir / f"sample_info_{split}.csv")
+        _write_csv(pretraining_split, os.path.join(pretraining_index_dir, f"sample_info_{split}.csv"))
         _write_json(
             pretraining_split.to_dict(orient="records"),
-            pretraining_index_dir / f"sample_info_{split}.json",
+            os.path.join(pretraining_index_dir, f"sample_info_{split}.json"),
         )
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU sample indexes.")
-    parser.add_argument("--labeled-cohorts-path", type=Path, required=True)
-    parser.add_argument("--patient-events-dir", type=Path, required=True)
-    parser.add_argument("--sample-info-dir", type=Path, required=True)
-    parser.add_argument("--classification-index-dir", type=Path, required=True)
-    parser.add_argument("--pretraining-index-dir", type=Path, required=True)
-    parser.add_argument("--patient-split-dir", type=Path)
+    parser.add_argument("--labeled-cohorts-path", required=True)
+    parser.add_argument("--patient-events-dir", required=True)
+    parser.add_argument("--sample-info-dir", required=True)
+    parser.add_argument("--classification-index-dir", required=True)
+    parser.add_argument("--pretraining-index-dir", required=True)
+    parser.add_argument("--patient-split-dir")
     parser.add_argument("--tasks", type=_parse_tasks, default=default_tasks)
     parser.add_argument("--observation-hours", type=int, default=12)
     parser.add_argument("--gap-hours", type=int, default=12)
@@ -217,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if missing_columns:
         raise ValueError(f"Labeled cohort is missing required columns: {missing_columns}")
 
-    stay_index_path = args.patient_events_dir / "stay_index.csv"
+    stay_index_path = os.path.join(args.patient_events_dir, "stay_index.csv")
     stay_index = pd.read_csv(stay_index_path, low_memory=False)
     index_columns = {"patientunitstayid", "uniquepid", "unitdischargeoffset", "row_count"}
     missing_columns = sorted(index_columns - set(stay_index.columns))

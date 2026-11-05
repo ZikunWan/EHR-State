@@ -6,9 +6,9 @@ import argparse
 import csv
 import json
 import logging
+import os
 import shutil
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -17,25 +17,25 @@ from tqdm.auto import tqdm
 logger = logging.getLogger(__name__)
 
 
-def _read_json(path: Path) -> list[dict[str, Any]]:
-    with path.open(encoding="utf-8") as input_file:
+def _read_json(path: str) -> list[dict[str, Any]]:
+    with open(path, encoding="utf-8") as input_file:
         records = json.load(input_file)
     if not isinstance(records, list) or not all(isinstance(record, dict) for record in records):
         raise ValueError(f"Expected a JSON list of sample objects in {path}")
     return records
 
 
-def _write_csv(rows: Sequence[dict[str, Any]], path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _write_csv(rows: Sequence[dict[str, Any]], path: str) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
     field_names = sorted({key for row in rows for key in row})
-    with temporary_path.open("w", encoding="utf-8", newline="") as output_file:
+    with open(temporary_path, "w", encoding="utf-8", newline="") as output_file:
         if field_names:
             writer = csv.DictWriter(output_file, fieldnames=field_names)
             writer.writeheader()
             writer.writerows(rows)
     shutil.copyfile(temporary_path, path)
-    temporary_path.unlink()
+    os.unlink(temporary_path)
 
 
 def _is_death(cohort: dict[str, Any]) -> bool:
@@ -168,9 +168,9 @@ def build_split(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU time-to-event indexes.")
-    parser.add_argument("--cohorts-path", type=Path, required=True)
-    parser.add_argument("--sample-info-dir", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--cohorts-path", required=True)
+    parser.add_argument("--sample-info-dir", required=True)
+    parser.add_argument("--output-dir", required=True)
     parser.add_argument("--splits", nargs="+", choices=("train", "val", "test"), default=None)
     return parser.parse_args(argv)
 
@@ -191,10 +191,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     cohorts = cohort_frame.set_index("patientunitstayid").to_dict(orient="index")
 
     for split in args.splits or ("train", "val", "test"):
-        samples = _read_json(args.sample_info_dir / f"sample_info_{split}.json")
+        samples = _read_json(os.path.join(args.sample_info_dir, f"sample_info_{split}.json"))
         rows_by_task = build_split(cohorts, samples, split)
         for task_name, rows in rows_by_task.items():
-            output_path = args.output_dir / split / f"{task_name}.csv"
+            output_path = os.path.join(args.output_dir, split, f"{task_name}.csv")
             _write_csv(rows, output_path)
             logger.info("Saved %d %s/%s samples", len(rows), split, task_name)
     return 0

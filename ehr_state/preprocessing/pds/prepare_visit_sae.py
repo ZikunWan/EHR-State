@@ -4,18 +4,16 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import io
 import json
+import os
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
-from pathlib import Path
 from zipfile import ZipFile
 
 import pandas as pd
 
 from ehr_state.datasets.pds.task_info import SAE_TASK
-
 
 # The date for raw study day 1 follows each trial's event preprocessing.
 SOURCES = {
@@ -32,14 +30,17 @@ SOURCES = {
 SPLITS = ("train", "val", "test")
 
 
+from ehr_state.utils import file_signature, write_text
+
+
 def read_rows(path):
-    with path.open(encoding="utf-8-sig", newline="") as handle:
+    with open(path, encoding="utf-8-sig", newline="") as handle:
         return list(csv.DictReader(handle))
 
 
 def write_rows(path, rows, fields):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8", newline="") as handle:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    with open(path, "x", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
@@ -98,7 +99,7 @@ def raw_evidence(archive, trial, patients):
         evidence[row.patient_id].add((earliest, latest, bool(confirmed.at[index])))
     return evidence, {
         "member": member,
-        "sha256": hashlib.sha256(data).hexdigest(),
+        "member_bytes": len(data),
         "confirmed_dated_records": int((confirmed & day.notna()).sum()),
         "confirmed_without_onset_day": int((confirmed & day.isna()).sum()),
         "ambiguous_dated_records": int((ambiguous & day.notna()).sum()),
@@ -128,13 +129,11 @@ def input_indices(ranges):
 
 
 def prepare_trial(archive, trial, patients_root, visitnum_root, output_root):
-    original = patients_root / trial
-    windows = (
-        visitnum_root / trial if trial in {"121", "122"} else original / "labels"
-    ) / "adverse_event_next_visit.csv"
+    original = os.path.join(patients_root, trial)
+    windows = os.path.join(visitnum_root, trial) if trial in {"121", "122"} else os.path.join(original, "labels", "adverse_event_next_visit.csv")
     rows = read_rows(windows)
     fixed_splits = {
-        row["patient_id"]: row["split"] for row in read_rows(original / "labels" / "severe_outcome.csv")
+        row["patient_id"]: row["split"] for row in read_rows(os.path.join(original, "labels", "severe_outcome.csv"))
     }
     evidence, source = raw_evidence(archive, trial, fixed_splits)
     output = []
@@ -156,7 +155,7 @@ def prepare_trial(archive, trial, patients_root, visitnum_root, output_root):
         if patient not in patient_times:
             patient_times[patient] = [
                 datetime.fromisoformat(event["Time"]) if event["Time"] else None
-                for event in read_rows(original / "patients" / f"{patient}.csv")
+                for event in read_rows(os.path.join(original, "patients", f"{patient}.csv"))
             ]
         times = patient_times[patient]
         if any(pos >= len(times) or times[pos] is None or times[pos] > anchor for pos in positions):
@@ -169,13 +168,13 @@ def prepare_trial(archive, trial, patients_root, visitnum_root, output_root):
         output.append({**row, "label": label, "source_row_idx": index})
     filename = f"{SAE_TASK}.csv"
     fields = [*rows[0], "source_row_idx"]
-    write_rows(output_root / trial / filename, output, fields)
+    write_rows(os.path.join(output_root, trial, filename), output, fields)
     for split in SPLITS:
-        write_rows(output_root / trial / split / filename,
+        write_rows(os.path.join(output_root, trial, split, filename),
                    (row for row in output if row["split"] == split), fields)
     return {
         **source,
-        "windows_sha256": hashlib.sha256(windows.read_bytes()).hexdigest(),
+        "windows_signature": file_signature(windows),
         "windows": len(rows),
         "by_split": {split: dict(counts[split]) for split in SPLITS},
     }
@@ -183,12 +182,12 @@ def prepare_trial(archive, trial, patients_root, visitnum_root, output_root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", type=Path, required=True)
-    parser.add_argument("--patients-root", type=Path, required=True)
-    parser.add_argument("--visitnum-labels", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--archive", required=True)
+    parser.add_argument("--patients-root", required=True)
+    parser.add_argument("--visitnum-labels", required=True)
+    parser.add_argument("--output", required=True)
     args = parser.parse_args()
-    args.output.mkdir(parents=True, exist_ok=False)
+    os.makedirs(args.output, exist_ok=False)
     with ZipFile(args.archive) as archive:
         report = {}
         for trial in SOURCES:
@@ -196,7 +195,7 @@ def main():
                 archive, trial, args.patients_root, args.visitnum_labels, args.output
             )
             print(trial, json.dumps(report[trial]["by_split"]), flush=True)
-    (args.output / "audit.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    write_text(os.path.join(args.output, "audit.json"), json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

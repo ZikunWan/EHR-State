@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import pickle
 from collections import OrderedDict
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -111,7 +111,7 @@ def _task_assets() -> tuple[list[dict], dict[str, str]]:
     return specs, texts
 
 
-def _records(path: Path, patient_indices: dict[str, int], task_ids: dict[str, int]) -> dict:
+def _records(path: str, patient_indices: dict[str, int], task_ids: dict[str, int]) -> dict:
     frame = pd.read_csv(
         path,
         usecols=["patient_id", "task_name", "prediction_time", "label"],
@@ -149,7 +149,7 @@ def _numeric_feature_keys(sequences: list[dict]) -> list[int]:
 
 def _patient_codes(payload: tuple[str, str]) -> set[str]:
     patient_dir, patient_id = payload
-    frame = pd.read_csv(Path(patient_dir) / f"{patient_id}.csv", usecols=["code"])
+    frame = pd.read_csv(os.path.join(os.fspath(patient_dir), f"{patient_id}.csv"), usecols=["code"])
     return {normalize_text(value) for value in frame["code"] if normalize_text(value)}
 
 
@@ -176,7 +176,7 @@ def prepare(args: argparse.Namespace) -> None:
             desc="Collecting EHRSHOT codes",
         ):
             observed_codes.update(values)
-    with args.component_inventory.open("rb") as handle:
+    with open(args.component_inventory, "rb") as handle:
         ehrshot_components = sorted(
             {normalize_text(value) for value in pickle.load(handle) if normalize_text(value)}
         )
@@ -212,10 +212,10 @@ def prepare(args: argparse.Namespace) -> None:
     for value in missing_components:
         matrix[component_vocab[value]] = vector_by_text[component_texts[value]]
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    os.makedirs(args.output_dir, exist_ok=True)
     torch.save(
         {"model_name_or_path": args.embedding_model, "embedding_matrix": matrix},
-        args.output_dir / "component_embeddings.pt",
+        os.path.join(args.output_dir, "component_embeddings.pt"),
     )
     torch.save(
         {
@@ -224,7 +224,7 @@ def prepare(args: argparse.Namespace) -> None:
                 key: vector_by_text[text] for key, text in prototype_texts.items()
             },
         },
-        args.output_dir / "semantic_embeddings.pt",
+        os.path.join(args.output_dir, "semantic_embeddings.pt"),
     )
 
     with ProcessPoolExecutor(
@@ -268,7 +268,7 @@ def prepare(args: argparse.Namespace) -> None:
     }
     for split in ("train", "validation", "test"):
         cache[split]["task_output_counts"] = output_counts
-    torch.save(cache, args.output_dir / "downstream.pt")
+    torch.save(cache, os.path.join(args.output_dir, "downstream.pt"))
     print(
         f"Saved {len(sequences)} patients and "
         f"{sum(len(cache[s]['columns']['label']) for s in ('train', 'validation', 'test'))} samples; "
@@ -278,14 +278,14 @@ def prepare(args: argparse.Namespace) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Prepare EHRSHOT downstream fine-tuning cache")
-    parser.add_argument("--adapter", type=Path, required=True)
-    parser.add_argument("--component-inventory", type=Path, required=True)
-    parser.add_argument("--patient-dir", type=Path, required=True)
-    parser.add_argument("--code-mapping", type=Path, required=True)
-    parser.add_argument("--train-samples", type=Path, required=True)
-    parser.add_argument("--validation-samples", type=Path, required=True)
-    parser.add_argument("--test-samples", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--adapter", required=True)
+    parser.add_argument("--component-inventory", required=True)
+    parser.add_argument("--patient-dir", required=True)
+    parser.add_argument("--code-mapping", required=True)
+    parser.add_argument("--train-samples", required=True)
+    parser.add_argument("--validation-samples", required=True)
+    parser.add_argument("--test-samples", required=True)
+    parser.add_argument("--output-dir", required=True)
     parser.add_argument("--embedding-model", default="FremyCompany/BioLORD-2023")
     parser.add_argument("--embedding-batch-size", type=int, default=256)
     parser.add_argument("--device", default="cuda:0")

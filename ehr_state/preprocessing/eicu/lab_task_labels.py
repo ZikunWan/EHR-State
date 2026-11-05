@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -60,24 +60,24 @@ lab_task_specs = {
 }
 
 
-def _raw_table_path(raw_dir: Path, table_name: str) -> Path:
-    compressed_path = raw_dir / f"{table_name}.csv.gz"
-    plain_path = raw_dir / f"{table_name}.csv"
-    if compressed_path.is_file():
+def _raw_table_path(raw_dir: str, table_name: str) -> str:
+    compressed_path = os.path.join(raw_dir, f"{table_name}.csv.gz")
+    plain_path = os.path.join(raw_dir, f"{table_name}.csv")
+    if os.path.isfile(compressed_path):
         return compressed_path
-    if plain_path.is_file():
+    if os.path.isfile(plain_path):
         return plain_path
     raise FileNotFoundError(f"Required eICU table not found: {compressed_path} or {plain_path}")
 
 
-def _validate_columns(frame: pd.DataFrame, required_columns: set[str], path: Path) -> None:
+def _validate_columns(frame: pd.DataFrame, required_columns: set[str], path: str) -> None:
     missing_columns = sorted(required_columns - set(frame.columns))
     if missing_columns:
         raise ValueError(f"{path} is missing required columns: {missing_columns}")
 
 
 def identify_dialysis_patients(
-    raw_dir: Path,
+    raw_dir: str,
     cohorts: pd.DataFrame,
     *,
     observation_hours: int,
@@ -120,7 +120,7 @@ def identify_dialysis_patients(
 
 
 def mean_lab_values(
-    raw_dir: Path,
+    raw_dir: str,
     cohorts: pd.DataFrame,
     task_name: str,
     *,
@@ -217,7 +217,7 @@ def categorize_lab_values(values: pd.Series, task_name: str) -> pd.Series:
 
 
 def add_lab_task_label(
-    raw_dir: Path,
+    raw_dir: str,
     cohorts: pd.DataFrame,
     task_name: str,
     *,

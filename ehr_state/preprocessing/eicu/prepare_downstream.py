@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import os
 from collections import defaultdict
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -10,11 +10,12 @@ import torch
 
 from ehr_state.datasets.eicu.task_info import TASK_INFO
 from ehr_state.models.objectives import TASK_CLASSIFICATION
+from ehr_state.utils import glob_paths
 
 SPLITS = {"train": "train", "val": "validation", "test": "test"}
 
 
-def _sequence_map(index_path: Path) -> dict[str, tuple[int, int]]:
+def _sequence_map(index_path: str) -> dict[str, tuple[int, int]]:
     frame = pd.read_csv(
         index_path,
         dtype={"dataset": str, "split": str, "stay_id": str},
@@ -27,8 +28,8 @@ def _sequence_map(index_path: Path) -> dict[str, tuple[int, int]]:
     }
 
 
-def _classification_spec(path: Path) -> dict:
-    stem = path.stem
+def _classification_spec(path: str) -> dict:
+    stem = os.path.splitext(os.path.basename(path))[0]
     count = int(pd.read_csv(path, usecols=["label"])["label"].max()) + 1
     keys = [f"eicu_{stem}:{index}" for index in range(count)]
     return {
@@ -51,7 +52,7 @@ def _payload(columns, task_specs: list[dict]) -> dict:
     }
 
 
-def _add_file(columns, path: Path, task_id: int, sequence_map) -> None:
+def _add_file(columns, path: str, task_id: int, sequence_map) -> None:
     for chunk in pd.read_csv(path, usecols=["icustay_id", "obs_hours", "label"], chunksize=250_000):
         entries = [sequence_map.get(str(int(stay))) for stay in chunk["icustay_id"]]
         sequence_indices = np.asarray([entry[0] if entry else -1 for entry in entries])
@@ -72,23 +73,23 @@ def _add_file(columns, path: Path, task_id: int, sequence_map) -> None:
         _append(columns, "multilabel_mask", np.zeros(valid.sum()), np.uint32)
 
 
-def build(root: Path) -> Path:
-    class_root = root / "input/tasks/classification/eicu"
+def build(root: str) -> str:
+    class_root = os.path.join(root, "input/tasks/classification/eicu")
     task_files = {
         split: [
-            path for path in sorted((class_root / split).glob("*.csv")) if path.stem in TASK_INFO
+            path for path in sorted(glob_paths(os.path.join(class_root, split), "*.csv")) if os.path.splitext(os.path.basename(path))[0] in TASK_INFO
         ]
         for split in SPLITS
     }
     task_specs = [_classification_spec(path) for path in task_files["train"]]
     task_ids = {spec["name"]: index for index, spec in enumerate(task_specs)}
 
-    adapter_path = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/legacy_eicu/adapter.pt"
-    if not adapter_path.exists():
+    adapter_path = os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/legacy_eicu/adapter.pt")
+    if not os.path.exists(adapter_path):
         adapter_path = (
-            root / "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_supplemented/adapter.pt"
+            os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_supplemented/adapter.pt")
         )
-    index_path = adapter_path.parent / "sequence_index.csv"
+    index_path = os.path.join((os.path.dirname(adapter_path) or "."), "sequence_index.csv")
     adapter = torch.load(adapter_path, map_location="cpu", weights_only=False)
     metadata = dict(adapter["metadata"])
     metadata.update(
@@ -103,20 +104,20 @@ def build(root: Path) -> Path:
     for source_split, target_split in SPLITS.items():
         columns = defaultdict(list)
         for path in task_files[source_split]:
-            _add_file(columns, path, task_ids[path.stem], sequence_map)
+            _add_file(columns, path, task_ids[os.path.splitext(os.path.basename(path))[0]], sequence_map)
         payload[target_split] = _payload(columns, task_specs)
 
-    output = root / "input/cache/genhpf/downstream.pt"
-    output.parent.mkdir(parents=True, exist_ok=True)
+    output = os.path.join(root, "input/cache/genhpf/downstream.pt")
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
     torch.save(payload, output)
     return output
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[4])
+    parser.add_argument("--root", default=os.path.normpath(os.path.join(os.path.realpath(__file__), '../../../../..')))
     args = parser.parse_args()
-    print(build(args.root.resolve()))
+    print(build(os.path.realpath(args.root)))
     return 0
 
 

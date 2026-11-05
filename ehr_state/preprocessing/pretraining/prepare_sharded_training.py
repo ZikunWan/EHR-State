@@ -7,10 +7,10 @@ import csv
 import fcntl
 import json
 import logging
+import os
 from collections import defaultdict
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -18,24 +18,30 @@ import torch
 from tqdm import tqdm
 
 from ehr_state.preprocessing.build_sequence_cache import OMOP_CLINICAL_TYPE_VOCAB
-from ehr_state.utils import sha256_file
+from ehr_state.utils import (
+    file_signature,
+    is_within_directory,
+    matches_signature,
+    read_text,
+    write_text,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def _write_json(path: Path, payload: dict | list) -> None:
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-    temporary.replace(path)
+def _write_json(path: str, payload: dict | list) -> None:
+    temporary = (os.path.splitext(path)[0] + ".tmp")
+    write_text(temporary, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    os.replace(temporary, path)
 
 
 def _index_shard(job: tuple[str, list[dict], str, str]) -> list[dict]:
     filename, records, destination, fingerprint = job
-    output = Path(destination)
-    stat = Path(filename).stat()
+    output = os.fspath(destination)
+    stat = os.stat(filename)
     signature = [stat.st_size, stat.st_mtime_ns]
-    if output.exists():
-        payload = json.loads(output.read_text())
+    if os.path.exists(output):
+        payload = json.loads(read_text(output))
         if payload["signature"] != signature or payload["fingerprint"] != fingerprint:
             raise ValueError("Target-index checkpoint input mismatch")
         return payload["records"]
@@ -66,13 +72,13 @@ def _index_shard(job: tuple[str, list[dict], str, str]) -> list[dict]:
     return records
 
 
-def _component_payload(layer2: Path, catalog: Path, embeddings_path: Path) -> dict:
-    with (layer2 / "token_dictionary.csv").open(newline="") as handle:
+def _component_payload(layer2: str, catalog: str, embeddings_path: str) -> dict:
+    with open(os.path.join(layer2, "token_dictionary.csv"), newline="") as handle:
         events = list(csv.DictReader(handle))
     if [int(row["id"]) for row in events] != list(range(len(events))):
         raise ValueError("Token IDs must be contiguous and start at zero")
     descriptions = {}
-    contents = json.loads(catalog.read_text())
+    contents = json.loads(read_text(catalog))
     for dataset, field in (("mimic_iv", "description"), ("eicu", "raw_description")):
         for row in contents[dataset]:
             code = " ".join(row["code"].split())
@@ -111,7 +117,7 @@ def _component_payload(layer2: Path, catalog: Path, embeddings_path: Path) -> di
         ]
     # A numeric event ignores its text vector; an absent text/unit has the zero
     # vector. These are component sentinels, not padding events.
-    bins = json.loads((layer2 / "numeric_bins.json").read_text())
+    bins = json.loads(read_text(os.path.join(layer2, "numeric_bins.json")))
     features = sorted(
         {(components[row["code"]] << 32) + components.get(row["unit"], 0) for row in bins}
     )
@@ -127,58 +133,59 @@ def _component_payload(layer2: Path, catalog: Path, embeddings_path: Path) -> di
         },
         "embedding_matrix": matrix,
         "event_components": lookup,
-        "layer2_dir": str(layer2.resolve()),
-        "dictionary_sha256": sha256_file(layer2 / "token_dictionary.csv"),
+        "layer2_dir": os.path.realpath(layer2),
+        "dictionary_signature": file_signature(os.path.join(layer2, "token_dictionary.csv")),
     }
 
 
 def prepare(args: argparse.Namespace) -> None:
     """Build immutable, resumable adapter assets without rewriting source events."""
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    with (args.output_dir / ".prepare.lock").open("a") as lock:
+    os.makedirs(args.output_dir, exist_ok=True)
+    with open(os.path.join(args.output_dir, ".prepare.lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _prepare_locked(args)
 
 
 def _prepare_locked(args: argparse.Namespace) -> None:
-    layer2, output = args.layer2_dir.resolve(), args.output_dir.resolve()
+    layer2, output = os.path.realpath(args.layer2_dir), os.path.realpath(args.output_dir)
     if args.workers < 1:
         raise ValueError("--workers must be positive")
-    completion = json.loads((layer2 / "complete.json").read_text())
-    vocabulary = json.loads((layer2 / "vocab_complete.json").read_text())
+    completion = json.loads(read_text(os.path.join(layer2, "complete.json")))
+    vocabulary = json.loads(read_text(os.path.join(layer2, "vocab_complete.json")))
     for filename, key in (
-        ("token_dictionary.csv", "dictionary_sha256"),
-        ("numeric_bins.json", "bins_sha256"),
+        ("token_dictionary.csv", "dictionary_signature"),
+        ("numeric_bins.json", "bins_signature"),
     ):
-        if sha256_file(layer2 / filename) != vocabulary[key]:
-            raise ValueError(f"Layer-2 checksum mismatch: {filename}")
-    (output / "parts").mkdir(exist_ok=True)
+        if not matches_signature(os.path.join(layer2, filename), vocabulary.get(key)):
+            raise ValueError(f"Layer-2 file signature mismatch: {filename}")
+    os.makedirs(os.path.join(output, "parts"), exist_ok=True)
     sources = [
-        layer2 / "complete.json",
-        layer2 / "sequence_index.csv",
-        layer2 / "token_dictionary.csv",
-        layer2 / "numeric_bins.json",
-        layer2 / "vocab_complete.json",
-        args.catalog.resolve(),
-        args.text_embeddings.resolve(),
-        Path(__file__),
+        os.path.join(layer2, "complete.json"),
+        os.path.join(layer2, "sequence_index.csv"),
+        os.path.join(layer2, "token_dictionary.csv"),
+        os.path.join(layer2, "numeric_bins.json"),
+        os.path.join(layer2, "vocab_complete.json"),
+        os.path.realpath(args.catalog),
+        os.path.realpath(args.text_embeddings),
+        __file__,
     ]
     manifest = {
-        "sources": {str(path): sha256_file(path) for path in sources},
+        "sources": {str(path): file_signature(path) for path in sources},
         "config": {
-            key: str(value) if isinstance(value, Path) else value
+            key: str(value) if isinstance(value, os.PathLike) else value
             for key, value in vars(args).items()
         },
     }
-    manifest_path = output / "manifest.json"
-    if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
+    manifest_path = os.path.join(output, "manifest.json")
+    if os.path.exists(manifest_path) and json.loads(read_text(manifest_path)) != manifest:
         raise ValueError("Adapter inputs/configuration changed; use a new --output-dir")
     _write_json(manifest_path, manifest)
-    fingerprint = sha256_file(manifest_path)
+    fingerprint = file_signature(manifest_path)
     grouped = defaultdict(list)
-    with (layer2 / "sequence_index.csv").open(newline="") as handle:
+    with open(os.path.join(layer2, "sequence_index.csv"), newline="") as handle:
         for row in csv.DictReader(handle):
-            if not (layer2 / row["file"]).resolve().is_relative_to(layer2):
+            shard = os.path.realpath(os.path.join(layer2, row["file"]))
+            if not is_within_directory(shard, layer2):
                 raise ValueError("Sequence shard paths must stay within layer2")
             grouped[row["file"]].append(row)
     if completion["fingerprint"] != vocabulary["fingerprint"]:
@@ -195,12 +202,12 @@ def _prepare_locked(args: argparse.Namespace) -> None:
         if count != completion["audit"][f"events:{split}"]:
             raise ValueError(f"Sequence index event count mismatch for {split}")
     jobs = [
-        (str(layer2 / name), records, str(output / "parts" / f"{index:05}.json"), fingerprint)
+        (str(os.path.join(layer2, name)), records, str(os.path.join(output, "parts", f"{index:05}.json")), fingerprint)
         for index, (name, records) in enumerate(sorted(grouped.items()))
     ]
     logger.info("Preparing %d shards in %s", len(jobs), output)
-    index_path = output / "sequence_index.csv"
-    with index_path.with_suffix(".tmp").open("w", newline="") as handle:
+    index_path = os.path.join(output, "sequence_index.csv")
+    with open((os.path.splitext(index_path)[0] + ".tmp"), "w", newline="") as handle:
         with ProcessPoolExecutor(max_workers=args.workers) as executor:
             writer = None
             for records in tqdm(
@@ -213,22 +220,22 @@ def _prepare_locked(args: argparse.Namespace) -> None:
                     writer = csv.DictWriter(handle, fieldnames=list(records[0]))
                     writer.writeheader()
                 writer.writerows(records)
-    index_path.with_suffix(".tmp").replace(index_path)
+    os.replace((os.path.splitext(index_path)[0] + ".tmp"), index_path)
     payload = _component_payload(layer2, args.catalog, args.text_embeddings)
     payload["shard_signatures"] = {
-        name: json.loads(Path(job[2]).read_text())["signature"]
+        name: json.loads(read_text(os.fspath(job[2])))["signature"]
         for name, job in zip(sorted(grouped), jobs, strict=True)
     }
-    target = output / "adapter.pt"
-    torch.save(payload, target.with_suffix(".tmp"))
-    target.with_suffix(".tmp").replace(target)
+    target = os.path.join(output, "adapter.pt")
+    torch.save(payload, (os.path.splitext(target)[0] + ".tmp"))
+    os.replace((os.path.splitext(target)[0] + ".tmp"), target)
     _write_json(
-        output / "complete.json",
+        os.path.join(output, "complete.json"),
         {
             "format": "ehr_state.sharded_ntp.v1",
             "fingerprint": fingerprint,
-            "sha256": {
-                name: sha256_file(output / name) for name in ("adapter.pt", "sequence_index.csv")
+            "signature": {
+                name: file_signature(os.path.join(output, name)) for name in ("adapter.pt", "sequence_index.csv")
             },
             "event_vocab_size": payload["metadata"]["event_vocab_size"],
             "component_vocab_size": payload["metadata"]["component_vocab_size"],
@@ -240,10 +247,10 @@ def _prepare_locked(args: argparse.Namespace) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse explicit input paths and prepare a sharded NTP adapter."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--layer2-dir", type=Path, required=True)
-    parser.add_argument("--catalog", type=Path, required=True)
-    parser.add_argument("--text-embeddings", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--layer2-dir", required=True)
+    parser.add_argument("--catalog", required=True)
+    parser.add_argument("--text-embeddings", required=True)
+    parser.add_argument("--output-dir", required=True)
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

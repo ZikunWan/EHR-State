@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from collections import defaultdict
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -13,15 +13,16 @@ from tqdm import tqdm
 from ehr_state.datasets.eicu.task_info import TASK_INFO as EICU_TASK_INFO
 from ehr_state.datasets.mimic_iv.dataset import ParquetSequenceStore
 from ehr_state.datasets.mimic_iv.task_info import TASK_INFO as MIMIC_TASK_INFO
-from ehr_state.datasets.pretraining.value_ranking import ContinuousRankingDataset
 from ehr_state.models.objectives import TASK_CLASSIFICATION
+from ehr_state.training.pretraining.value_ranking import ContinuousRankingDataset
+from ehr_state.utils import glob_paths, write_text
 
 
 def _humanize(name: str) -> str:
     return name.replace("_", " ").replace("Tranfer", "Transfer")
 
 
-def _sequence_maps(index_path: Path, mimic_index_path: Path):
+def _sequence_maps(index_path: str, mimic_index_path: str):
     frame = pd.read_csv(
         index_path,
         dtype={"subject_id": str, "encounter_id": str, "stay_id": str, "split": str},
@@ -37,22 +38,22 @@ def _sequence_maps(index_path: Path, mimic_index_path: Path):
     return mimic, eicu
 
 
-def _classification_specs(mimic_files: list[Path], eicu_files: list[Path]):
+def _classification_specs(mimic_files: list[str], eicu_files: list[str]):
     specs, texts, definitions = [], {}, []
     for path in sorted(mimic_files):
-        name = path.stem
+        name = os.path.splitext(os.path.basename(path))[0]
         keys = [f"{name}:0", f"{name}:1"]
         text = _humanize(name)
         texts.update({keys[0]: f"No {text}", keys[1]: f"Yes {text}"})
         definitions.append((path, "mimic", len(specs)))
         specs.append({"name": name, "type": "classification", "prototype_keys": keys})
     for path in sorted(eicu_files):
-        name = f"eicu_{path.stem}"
+        name = f"eicu_{os.path.splitext(os.path.basename(path))[0]}"
         values = pd.read_csv(path, usecols=["label"])["label"]
         count = int(values.max()) + 1
         labels = [f"class {index}" for index in range(count)]
-        if path.stem in {"mortality", "long_term_mortality", "readmission"}:
-            labels = [f"No {_humanize(path.stem)}", f"Yes {_humanize(path.stem)}"]
+        if os.path.splitext(os.path.basename(path))[0] in {"mortality", "long_term_mortality", "readmission"}:
+            labels = [f"No {_humanize(os.path.splitext(os.path.basename(path))[0])}", f"Yes {_humanize(os.path.splitext(os.path.basename(path))[0])}"]
         keys = [f"{name}:{index}" for index in range(count)]
         texts.update(
             {key: f"{_humanize(name)}: {label}" for key, label in zip(keys, labels, strict=True)}
@@ -67,8 +68,8 @@ def _append_column(columns: dict[str, list[np.ndarray]], name: str, values, dtyp
 
 
 def _cutoff_lengths(
-    sequence_dir: Path,
-    task_files: list[Path],
+    sequence_dir: str,
+    task_files: list[str],
     sequence_map: dict[str, tuple[int, int]],
 ) -> dict[int, dict[int, int]]:
     requested: dict[int, set[int]] = defaultdict(set)
@@ -105,27 +106,27 @@ def _cutoff_lengths(
 
 
 def _build_mts(
-    sequence_dir: Path,
-    mimic_sequence_dir: Path,
-    tasks_dir: Path,
-    output: Path,
-    prototype_texts: Path,
+    sequence_dir: str,
+    mimic_sequence_dir: str,
+    tasks_dir: str,
+    output: str,
+    prototype_texts: str,
     mimic_cutoff_lengths: dict[int, dict[int, int]] | None = None,
 ) -> None:
     mimic_class = [
         path
-        for path in (tasks_dir / "classification/mimic_iv/train").glob("*.csv")
-        if path.stem in MIMIC_TASK_INFO
+        for path in glob_paths(os.path.join(tasks_dir, "classification/mimic_iv/train"), "*.csv")
+        if os.path.splitext(os.path.basename(path))[0] in MIMIC_TASK_INFO
     ]
     eicu_class = [
         path
-        for path in (tasks_dir / "classification/eicu/train").glob("*.csv")
-        if path.stem in EICU_TASK_INFO
+        for path in glob_paths(os.path.join(tasks_dir, "classification/eicu/train"), "*.csv")
+        if os.path.splitext(os.path.basename(path))[0] in EICU_TASK_INFO
     ]
     specs, texts, definitions = _classification_specs(mimic_class, eicu_class)
     mimic_map, eicu_map = _sequence_maps(
-        sequence_dir / "sequence_index.csv",
-        mimic_sequence_dir / "sequence_index.csv",
+        os.path.join(sequence_dir, "sequence_index.csv"),
+        os.path.join(mimic_sequence_dir, "sequence_index.csv"),
     )
     if mimic_cutoff_lengths is None:
         mimic_cutoff_lengths = _cutoff_lengths(mimic_sequence_dir, mimic_class, mimic_map)
@@ -198,9 +199,9 @@ def _build_mts(
             "task_output_counts": [len(spec["prototype_keys"]) for spec in specs],
         },
     }
-    output.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
     torch.save(payload, output)
-    prototype_texts.write_text(json.dumps(texts, indent=2, sort_keys=True) + "\n")
+    write_text(prototype_texts, json.dumps(texts, indent=2, sort_keys=True) + "\n")
 
 
 def _unit_registry():
@@ -239,13 +240,13 @@ def _parse_unit(registry, raw: str):
     return registry.parse_units(text)
 
 
-def _build_value_unit(sequence_dir: Path, output: Path, *, loinc_root: Path) -> None:
+def _build_value_unit(sequence_dir: str, output: str, *, loinc_root: str) -> None:
     from ehr_state.preprocessing.pretraining.value_unit_families import build_cache
 
     build_cache(sequence_dir, output, loinc_root)
 
 
-def _build_ranking(sequence_dir: Path, output: Path) -> None:
+def _build_ranking(sequence_dir: str, output: str) -> None:
     sequences = ParquetSequenceStore(sequence_dir, split="train", cached_shards=8)
     dataset = ContinuousRankingDataset(sequences, 16_384, seed=42)
     groups = []
@@ -259,34 +260,34 @@ def _build_ranking(sequence_dir: Path, output: Path) -> None:
                 members[-1] = (sequence_index, members[-1][0], members[-1][2])
             bins.append(members)
         groups.append(bins)
-    output.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
     torch.save({"groups": groups, "groups_per_query": 8}, output)
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Build all non-NTP pretraining caches")
-    parser.add_argument("--sequence-dir", type=Path, required=True)
-    parser.add_argument("--mimic-sequence-dir", type=Path, required=True)
-    parser.add_argument("--tasks-dir", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--loinc-root", type=Path, required=True)
+    parser.add_argument("--sequence-dir", required=True)
+    parser.add_argument("--mimic-sequence-dir", required=True)
+    parser.add_argument("--tasks-dir", required=True)
+    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--loinc-root", required=True)
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    os.makedirs(args.output_dir, exist_ok=True)
     _build_mts(
         args.sequence_dir,
         args.mimic_sequence_dir,
         args.tasks_dir,
-        args.output_dir / "mts.pt",
-        args.output_dir / "prototype_texts.json",
+        os.path.join(args.output_dir, "mts.pt"),
+        os.path.join(args.output_dir, "prototype_texts.json"),
     )
     _build_value_unit(
-        args.sequence_dir, args.output_dir / "value_unit.pt", loinc_root=args.loinc_root
+        args.sequence_dir, os.path.join(args.output_dir, "value_unit.pt"), loinc_root=args.loinc_root
     )
-    _build_ranking(args.sequence_dir, args.output_dir / "value_ranking.pt")
+    _build_ranking(args.sequence_dir, os.path.join(args.output_dir, "value_ranking.pt"))
     return 0
 
 

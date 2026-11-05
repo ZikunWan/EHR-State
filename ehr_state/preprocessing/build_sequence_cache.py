@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import argparse
 import bisect
-import hashlib
 import json
 import math
 import os
+import random
 import re
 from collections import Counter
 from collections.abc import Sequence
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -85,13 +84,13 @@ def canonicalize_events(events: pd.DataFrame) -> pd.DataFrame:
     return events.sort_values(["subject_id", "time"], kind="stable", na_position="last")
 
 
-def read_events(paths: Sequence[str | Path]) -> pd.DataFrame:
+def read_events(paths: Sequence[str | os.PathLike[str]]) -> pd.DataFrame:
     frames = []
     for raw_path in paths:
-        path = Path(raw_path).expanduser()
-        if path.suffix == ".parquet":
+        path = os.path.expanduser(raw_path)
+        if os.path.splitext(path)[1] == ".parquet":
             frame = pd.read_parquet(path)
-        elif path.suffix in {".csv", ".gz"}:
+        elif os.path.splitext(path)[1] in {".csv", ".gz"}:
             frame = pd.read_csv(path, low_memory=False)
         else:
             raise ValueError(f"Unsupported event file format: {path}")
@@ -109,10 +108,8 @@ def split_subjects(subjects: Sequence[str], validation_fraction: float, seed: in
         raise ValueError("validation_fraction must be between zero and one")
     if len(subjects) < 2:
         raise ValueError("At least two patients are required for a train/validation split")
-    ordered = sorted(
-        map(str, subjects),
-        key=lambda subject: hashlib.sha256(f"{seed}:{subject}".encode()).digest(),
-    )
+    ordered = sorted(map(str, subjects))
+    random.Random(seed).shuffle(ordered)
     validation_count = min(len(ordered) - 1, max(1, round(len(ordered) * validation_fraction)))
     return set(ordered[:validation_count])
 
@@ -243,10 +240,10 @@ def build_cache(
     return payload
 
 
-def write_cache(payload: dict, path: str | Path) -> None:
-    output = Path(path).expanduser()
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_name(f".{output.name}.tmp")
+def write_cache(payload: dict, path: str | os.PathLike[str]) -> None:
+    output = os.path.expanduser(path)
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
+    temporary = os.path.join(os.path.dirname(output), f".{os.path.basename(output)}.tmp")
     torch.save(payload, temporary)
     os.replace(temporary, output)
     manifest = {
@@ -258,9 +255,9 @@ def write_cache(payload: dict, path: str | Path) -> None:
         "event_vocab_size": payload["metadata"]["event_vocab_size"],
         "component_vocab_size": payload["metadata"]["component_vocab_size"],
     }
-    manifest_path = output.with_suffix(output.suffix + ".json")
-    manifest_temporary = manifest_path.with_name(f".{manifest_path.name}.tmp")
-    with manifest_temporary.open("w", encoding="utf-8") as handle:
+    manifest_path = os.fspath(output) + ".json"
+    manifest_temporary = os.path.join(os.path.dirname(manifest_path), f".{os.path.basename(manifest_path)}.tmp")
+    with open(manifest_temporary, "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=2, sort_keys=True)
     os.replace(manifest_temporary, manifest_path)
 

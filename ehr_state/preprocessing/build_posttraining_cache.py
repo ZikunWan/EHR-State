@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 
-from ehr_state.utils import sha256_file as digest
+from ehr_state.utils import file_signature, glob_paths, matches_signature, read_text, write_text
 
 DAY_NS = 86_400_000_000_000
 LAB_DTYPE = np.dtype([("hadm", "<i4"), ("target", "<i2"), ("time", "<i8"),
@@ -28,7 +28,7 @@ LAB_DTYPE = np.dtype([("hadm", "<i4"), ("target", "<i2"), ("time", "<i8"),
 
 
 def write_json(path, data):
-    Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    write_text(os.fspath(path), json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def log(**data):
@@ -63,13 +63,13 @@ def pair_next(drugs, tests):
 
 
 def prepare_labs(inputs, output, targets, admission_ids):
-    dest = output / "hosp_labs.npy"
-    marker = output / "labs_complete.json"
-    if marker.exists():
-        if digest(dest) != json.loads(marker.read_text())["sha256"]:
+    dest = os.path.join(output, "hosp_labs.npy")
+    marker = os.path.join(output, "labs_complete.json")
+    if os.path.exists(marker):
+        if not matches_signature(dest, json.loads(read_text(marker)).get("signature")):
             raise ValueError("Previously prepared lab array changed")
         return
-    catalog = json.loads((inputs / "input_catalog.json").read_text())
+    catalog = json.loads(read_text(os.path.join(inputs, "input_catalog.json")))
     code_to_target = {t["code"]: i for i, t in enumerate(targets) if t["source"] == "hosp"}
     exact, fallback = defaultdict(set), defaultdict(set)
     for row in catalog["labevents_item_lookup"]:
@@ -81,7 +81,7 @@ def prepare_labs(inputs, output, targets, admission_ids):
     # target for that item. They block skipping ahead to a more convenient test.
     pieces, scanned = [], 0
     columns = ["labevent_id", "hadm_id", "itemid", "charttime", "valuenum", "valueuom", "ref_range_lower", "ref_range_upper"]
-    for chunk in pd.read_csv(inputs / "hosp/labevents.csv.gz", usecols=columns, chunksize=1_000_000):
+    for chunk in pd.read_csv(os.path.join(inputs, "hosp/labevents.csv.gz"), usecols=columns, chunksize=1_000_000):
         scanned += len(chunk)
         chunk = chunk.loc[chunk.hadm_id.isin(admission_ids) & chunk.itemid.isin(fallback)].copy()
         if len(chunk):
@@ -115,7 +115,7 @@ def prepare_labs(inputs, output, targets, admission_ids):
     first[1:] = (labs["hadm"][1:] != labs["hadm"][:-1]) | (labs["target"][1:] != labs["target"][:-1]) | (labs["time"][1:] != labs["time"][:-1])
     labs = labs[first]
     np.save(dest, labs, allow_pickle=False)
-    write_json(marker, dict(raw_rows=scanned, observations=len(labs), valid=int((labs["label"] >= 0).sum()), sha256=digest(dest)))
+    write_json(marker, dict(raw_rows=scanned, observations=len(labs), valid=int((labs["label"] >= 0).sum()), signature=file_signature(dest)))
     log(stage="labs_complete", observations=len(labs))
 
 
@@ -128,21 +128,21 @@ def prepare_clinical(root, output, index, segments):
         if r.source_sequence_id.startswith("eicu:stay:") and index.iloc[parent[r.sequence_id]].split == "train":
             stay_map[r.source_sequence_id.split(":")[-1]] = (parent[r.sequence_id], float(r.base_days))
     for dataset, cache_name in [("mimic_iv", "ehr_bench"), ("eicu", "genhpf")]:
-        cache_path = root / "input/cache" / cache_name / "downstream_age_days.pt"
+        cache_path = os.path.join(root, "input/cache", cache_name, "downstream_age_days.pt")
         payload = torch.load(cache_path, map_location="cpu", weights_only=False)
         cols = payload["train"]["columns"]
         if "event_ranges" in cols or "input_idx_ranges" in cols:
             raise ValueError("Explicit source-index ranges require exact migration; refusing a time-only fallback")
         if dataset == "mimic_iv":
-            native_index_path = root / "input/cache/ehr_bench/patient/adapter_age_days/sequence_index.csv"
+            native_index_path = os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days/sequence_index.csv")
         else:
             # The original stay index is shared by the old downstream adapter.
-            candidates = [root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/legacy_eicu/sequence_index.csv",
-                root / "input/cache/genhpf/adapter_age_days/sequence_index.csv",
-                root / "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_age_days/sequence_index.csv",
-                root / "input/cache/timeline_mimic_iv_eicu/v4_amount_preferred/ntp_adapter_age_days/sequence_index.csv",
-                root / "input/cache/timeline_mimic_iv_eicu/v3_fixed_splits/ntp_adapter_age_days/sequence_index.csv"]
-            native_index_path = next((p for p in candidates if p.exists()), None)
+            candidates = [os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/legacy_eicu/sequence_index.csv"),
+                os.path.join(root, "input/cache/genhpf/adapter_age_days/sequence_index.csv"),
+                os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_age_days/sequence_index.csv"),
+                os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v4_amount_preferred/ntp_adapter_age_days/sequence_index.csv"),
+                os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v3_fixed_splits/ntp_adapter_age_days/sequence_index.csv")]
+            native_index_path = next((p for p in candidates if os.path.exists(p)), None)
             if native_index_path is None:
                 raise FileNotFoundError("Authoritative eICU native downstream sequence index is absent")
         native_index = pd.read_csv(native_index_path, dtype=str, keep_default_na=False)
@@ -181,16 +181,16 @@ def prepare_clinical(root, output, index, segments):
             if len(frame) and (frame.label.min() < 0 or frame.label.max() >= len(spec["prototype_keys"])):
                 raise ValueError("Outcome label outside its declared classes")
             filename = f"clinical/{dataset}.{spec['name']}.parquet"
-            (output / "clinical").mkdir(exist_ok=True)
-            pq.write_table(pa.Table.from_pandas(frame, preserve_index=False), output / filename, compression="zstd")
+            os.makedirs(os.path.join(output, "clinical"), exist_ok=True)
+            pq.write_table(pa.Table.from_pandas(frame, preserve_index=False), os.path.join(output, filename), compression="zstd")
             reports.append(dict(file=filename, task_id=task_id, source_train_rows=len(selected),
                 rows=len(frame), outside_current_train=int((~keep).sum()),
                 history_adapter="input/cache/ehr_bench/patient/adapter_age_days" if dataset == "mimic_iv" else "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu",
-                sha256=digest(output / filename)))
+                signature=file_signature(os.path.join(output, filename))))
             log(stage="clinical", dataset=dataset, task=spec["name"], rows=len(frame), excluded=int((~keep).sum()))
     if len(tasks) != 29:
         raise ValueError(f"Expected 18 MIMIC + 11 eICU tasks, got {len(tasks)}")
-    write_json(output / "clinical_complete.json", dict(tasks=tasks, files=reports,
+    write_json(os.path.join(output, "clinical_complete.json"), dict(tasks=tasks, files=reports,
         samples=sum(r["rows"] for r in reports), source_boundary="Native downstream caches, with their native time boundaries; MEDS row ranges are not indices in these histories"))
     return tasks
 
@@ -200,7 +200,7 @@ def initialize_worker(root, inputs, output, targets, index, segments, excluded_c
     torch.set_num_threads(1)
     pa.set_cpu_count(1)
     ROOT, INPUTS, OUTPUT, TARGETS, INDEX, SEGMENTS = root, inputs, output, targets, index, segments
-    LABS = np.load(output / "hosp_labs.npy", mmap_mode="r", allow_pickle=False)
+    LABS = np.load(os.path.join(output, "hosp_labs.npy"), mmap_mode="r", allow_pickle=False)
     # searchsorted copies a non-contiguous structured field on every call.
     # Materialize its compact key once, rather than repeatedly scanning 56M rows.
     LAB_HADM = np.ascontiguousarray(LABS["hadm"])
@@ -210,16 +210,16 @@ def initialize_worker(root, inputs, output, targets, index, segments, excluded_c
 
 
 def build_shard(filename):
-    source = INPUTS / "events" / filename
-    dest = OUTPUT / "measurements" / filename
-    marker = dest.with_suffix(".json")
-    if marker.exists():
-        saved = json.loads(marker.read_text())
-        if digest(dest) != saved["sha256"]:
+    source = os.path.join(INPUTS, "events", filename)
+    dest = os.path.join(OUTPUT, "measurements", filename)
+    marker = (os.path.splitext(dest)[0] + ".json")
+    if os.path.exists(marker):
+        saved = json.loads(read_text(marker))
+        if not matches_signature(dest, saved.get("signature")):
             raise ValueError("Cached output changed")
         return saved
     raw = pq.read_table(source).to_pandas()
-    table = pq.read_table(ROOT / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/layer2/events" / filename,
+    table = pq.read_table(os.path.join(ROOT, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/layer2/events", filename),
         columns=["subject_id", "encounter_id", "source_order", "time", "time_offset_minutes", "token_id", "sequence_id", "split", "category"]).to_pandas()
     table = table.loc[table.split.eq("train")].copy()
     records, audit = [], Counter()
@@ -296,50 +296,50 @@ def build_shard(filename):
     counts = {f"{int(t)}:{int(label)}": int(count) for (t, label), count in result.groupby(["target_id", "label"]).size().items()} if len(result) else {}
     report = dict(file="measurements/" + filename, labels=len(result),
         contexts=len(result.drop_duplicates(["sequence_index", "cutoff"])) if len(result) else 0,
-        audit=dict(audit), counts=counts, sha256=digest(dest))
+        audit=dict(audit), counts=counts, signature=file_signature(dest))
     write_json(marker, report)
     return report
 
 
 def prepare(args):
     root, output, inputs = args.root, args.output, args.inputs
-    output.mkdir(parents=True, exist_ok=True)
-    if (output / "complete.json").exists():
+    os.makedirs(output, exist_ok=True)
+    if os.path.exists(os.path.join(output, "complete.json")):
         raise FileExistsError("Output is already complete")
-    adapter = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu"
-    index = pd.read_csv(adapter / "sequence_index.csv", dtype=str, keep_default_na=False)
-    segments = pd.read_csv(adapter / "segments.csv", dtype=str, keep_default_na=False)
-    target_file = root / "preprocessing/lab_panel_selection_20261029/approved_prediction_targets.json"
-    targets = json.loads(target_file.read_text())["targets"]
+    adapter = os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu")
+    index = pd.read_csv(os.path.join(adapter, "sequence_index.csv"), dtype=str, keep_default_na=False)
+    segments = pd.read_csv(os.path.join(adapter, "segments.csv"), dtype=str, keep_default_na=False)
+    target_file = os.path.join(root, "preprocessing/lab_panel_selection_20261029/approved_prediction_targets.json")
+    targets = json.loads(read_text(target_file))["targets"]
     if len(targets) != 154 or sum(t["source"] == "hosp" for t in targets) != 141:
         raise ValueError("Expected the confirmed 141 hosp + 13 ICU targets")
-    scope_file = root / "preprocessing/drug_combination_scope_20261029/proposed_action_scope.json"
-    scope = json.loads(scope_file.read_text())
-    manifest = dict(format="ehr_state.posttraining.v1", split="train", history_adapter=str(adapter.relative_to(root)),
-        source_sha256={str(p.relative_to(root)): digest(p) for p in [adapter / "adapter.pt", adapter / "sequence_index.csv", adapter / "segments.csv", target_file, scope_file]},
-        code_sha256=digest(Path(__file__)), labels_as_input=False, training_started=False,
+    scope_file = os.path.join(root, "preprocessing/drug_combination_scope_20261029/proposed_action_scope.json")
+    scope = json.loads(read_text(scope_file))
+    manifest = dict(format="ehr_state.posttraining.v1", split="train", history_adapter=str(os.path.relpath(adapter, root)),
+        source_signature={str(os.path.relpath(p, root)): file_signature(p) for p in [os.path.join(adapter, "adapter.pt"), os.path.join(adapter, "sequence_index.csv"), os.path.join(adapter, "segments.csv"), target_file, scope_file]},
+        code_signature=file_signature(__file__), labels_as_input=False, training_started=False,
         clinical_history_adapters={"0": "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu",
             "1": "input/cache/ehr_bench/patient/adapter_age_days"},
         drug_policy="All eligible drug Codes; full histories retained; latest eligible medication strictly before the first next test; no horizon cap",
         source_boundary_policy="Native clinical-cache boundaries, never reinterpret MEDS row ranges as v5 positions")
-    manifest_path = output / "manifest.json"
-    if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
+    manifest_path = os.path.join(output, "manifest.json")
+    if os.path.exists(manifest_path) and json.loads(read_text(manifest_path)) != manifest:
         raise ValueError("Input or builder changed; use a clean output directory")
     write_json(manifest_path, manifest)
-    if not (output / "clinical_complete.json").exists():
+    if not os.path.exists(os.path.join(output, "clinical_complete.json")):
         prepare_clinical(root, output, index, segments)
     if args.clinical_only:
         return
-    while not (inputs / "transfer_complete.json").exists():
+    while not os.path.exists(os.path.join(inputs, "transfer_complete.json")):
         log(stage="waiting_for_verified_source_transfer")
         time.sleep(15)
     # Opening every projected shard and the gzip stream is performed in this
     # native environment, after sender/receiver per-file SHA verification.
-    layer_index = pd.read_csv(adapter.parent / "layer2/sequence_index.csv", dtype=str, keep_default_na=False)
+    layer_index = pd.read_csv(os.path.join((os.path.dirname(adapter) or "."), "layer2/sequence_index.csv"), dtype=str, keep_default_na=False)
     admissions = set(layer_index.loc[layer_index.dataset.eq("mimic_iv") & layer_index.split.eq("train"), "encounter_id"].astype(int))
     prepare_labs(inputs, output, targets, admissions)
-    (output / "measurements").mkdir(exist_ok=True)
-    files = sorted(p.name for p in (inputs / "events").glob("*.parquet"))
+    os.makedirs(os.path.join(output, "measurements"), exist_ok=True)
+    files = sorted(os.path.basename(p) for p in glob_paths(os.path.join(inputs, "events"), "*.parquet"))
     if args.limit_shards:
         files = files[:args.limit_shards]
     reports = []
@@ -349,7 +349,7 @@ def prepare(args):
         for count, report in enumerate(pool.map(build_shard, files, chunksize=1), 1):
             reports.append(report)
             if count % 50 == 0 or count == len(files):
-                write_json(output / "progress.json", dict(stage="measurement_pairs", shards=count,
+                write_json(os.path.join(output, "progress.json"), dict(stage="measurement_pairs", shards=count,
                     total_shards=len(files), labels=sum(r["labels"] for r in reports), contexts=sum(r["contexts"] for r in reports)))
                 log(stage="measurement_pairs", shards=count, total_shards=len(files))
     counts, audits = Counter(), Counter()
@@ -360,22 +360,22 @@ def prepare(args):
         target["label_counts"] = {str(label): counts[f"{i}:{label}"] for label in range(3)}
         target["label_values"] = [label for label in range(3) if counts[f"{i}:{label}"]]
         target["prototype_texts"] = [f"The next {target['name']} measurement is {['below', 'within', 'above'][label]} the reference range." for label in target["label_values"]]
-    write_json(output / "measurement_targets.json", targets)
-    write_json(output / "measurement_files.json", reports)
-    clinical = json.loads((output / "clinical_complete.json").read_text())
+    write_json(os.path.join(output, "measurement_targets.json"), targets)
+    write_json(os.path.join(output, "measurement_files.json"), reports)
+    clinical = json.loads(read_text(os.path.join(output, "clinical_complete.json")))
     summary = dict(verified=True, split="train", clinical_samples=clinical["samples"], clinical_tasks=len(clinical["tasks"]),
         measurement_labels=sum(r["labels"] for r in reports), measurement_contexts=sum(r["contexts"] for r in reports),
         targets_with_labels=sum(bool(t["label_values"]) for t in targets), target_candidates=len(targets), audit=dict(audits),
         full_build=not bool(args.limit_shards), history_adapter=manifest["history_adapter"], training_started=False)
-    write_json(output / ("smoke_complete.json" if args.limit_shards else "complete.json"), summary)
+    write_json(os.path.join(output, "smoke_complete.json" if args.limit_shards else "complete.json"), summary)
     log(stage="complete", **summary)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True)
-    parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--root", required=True)
+    parser.add_argument("--inputs", required=True)
+    parser.add_argument("--output", required=True)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--limit-shards", type=int, default=0)
     parser.add_argument("--clinical-only", action="store_true")

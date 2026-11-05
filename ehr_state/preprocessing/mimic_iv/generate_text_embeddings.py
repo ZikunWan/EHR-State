@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 from collections.abc import Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -21,6 +20,7 @@ from transformers import AutoModel, AutoTokenizer, PreTrainedModel, PreTrainedTo
 
 from ehr_state.datasets.mimic_iv.dataset import build_timeline_rows, read_patient_timeline
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
+from ehr_state.utils import glob_paths
 
 logger = logging.getLogger(__name__)
 
@@ -56,75 +56,66 @@ def _is_datetime(text: str) -> bool:
     )
 
 
-def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
-    with temporary_path.open("w", encoding="utf-8") as handle:
+def _write_json(path: str, payload: dict[str, Any]) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
+    with open(temporary_path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, sort_keys=True)
-    temporary_path.replace(path)
+    os.replace(temporary_path, path)
 
 
-def _read_json(path: Path) -> dict[str, Any]:
-    with path.open(encoding="utf-8") as handle:
+def _read_json(path: str) -> dict[str, Any]:
+    with open(path, encoding="utf-8") as handle:
         payload = json.load(handle)
     if not isinstance(payload, dict):
         raise ValueError(f"Expected a JSON object in {path}")
     return payload
 
 
-def _save_torch(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _save_torch(path: str, payload: dict[str, Any]) -> None:
+    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
+    temporary_path = os.fspath(path) + ".tmp"
     torch.save(payload, temporary_path)
-    temporary_path.replace(path)
+    os.replace(temporary_path, path)
 
 
-def _file_signature(path: Path) -> dict[str, Any]:
-    if not path.is_file():
+def _file_signature(path: str) -> dict[str, Any]:
+    if not os.path.isfile(path):
         raise FileNotFoundError(f"Required input file not found: {path}")
-    stat = path.stat()
+    stat = os.stat(path)
     return {
-        "path": str(path.resolve()),
+        "path": os.path.realpath(path),
         "size": stat.st_size,
         "modified_time_ns": stat.st_mtime_ns,
     }
 
 
-def _hash_texts(texts: Sequence[str]) -> str:
-    digest = hashlib.sha256()
-    for text in texts:
-        encoded = text.encode("utf-8")
-        digest.update(len(encoded).to_bytes(8, byteorder="big"))
-        digest.update(encoded)
-    return digest.hexdigest()
-
-
-def _list_patient_paths(timeline_dir: Path) -> list[Path]:
-    if not timeline_dir.is_dir():
+def _list_patient_paths(timeline_dir: str) -> list[str]:
+    if not os.path.isdir(timeline_dir):
         raise FileNotFoundError(f"Patient Timeline directory not found: {timeline_dir}")
-    patient_paths = sorted(timeline_dir.glob("*.parquet"))
+    patient_paths = sorted(glob_paths(timeline_dir, "*.parquet"))
     if not patient_paths:
         raise ValueError(f"No patient parquet files found in {timeline_dir}")
     return patient_paths
 
 
 def _build_harvest_manifest(
-    patient_paths: Sequence[Path],
-    timeline_dir: Path,
-    source_data_dir: Path,
+    patient_paths: Sequence[str],
+    timeline_dir: str,
+    source_data_dir: str,
     harvest_chunk_size: int,
 ) -> dict[str, Any]:
     mapping_paths = [
-        source_data_dir / "hosp" / "d_labitems.csv.gz",
-        source_data_dir / "hosp" / "d_icd_procedures.csv.gz",
-        source_data_dir / "icu" / "d_items.csv.gz",
+        os.path.join(source_data_dir, "hosp", "d_labitems.csv.gz"),
+        os.path.join(source_data_dir, "hosp", "d_icd_procedures.csv.gz"),
+        os.path.join(source_data_dir, "icu", "d_items.csv.gz"),
     ]
     return {
         "format": "ehr_state.mimic_iv_text_harvest.v1",
-        "timeline_dir": str(timeline_dir.resolve()),
-        "timeline_modified_time_ns": timeline_dir.stat().st_mtime_ns,
+        "timeline_dir": os.path.realpath(timeline_dir),
+        "timeline_modified_time_ns": os.stat(timeline_dir).st_mtime_ns,
         "patient_count": len(patient_paths),
-        "patient_names_sha256": _hash_texts([path.name for path in patient_paths]),
+        "patient_names_signature": [_file_signature(path) for path in patient_paths],
         "source_files": [_file_signature(path) for path in mapping_paths],
         "harvest_chunk_size": harvest_chunk_size,
         "text_value_rule": "nonempty, nonnumeric, and not an ISO-like date or datetime",
@@ -132,12 +123,12 @@ def _build_harvest_manifest(
 
 
 def _prepare_manifest(
-    manifest_path: Path,
+    manifest_path: str,
     expected_manifest: dict[str, Any],
-    data_dir: Path,
+    data_dir: str,
     overwrite: bool,
 ) -> None:
-    if manifest_path.is_file():
+    if os.path.isfile(manifest_path):
         existing_manifest = _read_json(manifest_path)
         if existing_manifest == expected_manifest:
             return
@@ -202,7 +193,7 @@ def _harvest_patient_chunk(
         "units": sorted(units),
         "excluded_datetime_values": excluded_datetime_values,
     }
-    _write_json(Path(part_path), payload)
+    _write_json(os.fspath(part_path), payload)
     return (
         part_index,
         len(descriptions),
@@ -212,7 +203,7 @@ def _harvest_patient_chunk(
     )
 
 
-def _catalog_texts(catalog_path: Path) -> tuple[set[str], set[str]]:
+def _catalog_texts(catalog_path: str) -> tuple[set[str], set[str]]:
     frame = pd.read_csv(
         catalog_path,
         usecols=["description", "unit"],
@@ -226,7 +217,7 @@ def _catalog_texts(catalog_path: Path) -> tuple[set[str], set[str]]:
     return descriptions, units
 
 
-def _load_harvest_part(path: Path, expected_part_index: int) -> dict[str, Any]:
+def _load_harvest_part(path: str, expected_part_index: int) -> dict[str, Any]:
     payload = _read_json(path)
     if payload.get("format") != "ehr_state.mimic_iv_text_harvest_part.v1":
         raise ValueError(f"Unsupported harvest checkpoint format in {path}")
@@ -236,17 +227,17 @@ def _load_harvest_part(path: Path, expected_part_index: int) -> dict[str, Any]:
 
 
 def harvest_texts(
-    patient_paths: Sequence[Path],
-    source_data_dir: Path,
-    catalog_path: Path,
-    work_dir: Path,
+    patient_paths: Sequence[str],
+    source_data_dir: str,
+    catalog_path: str,
+    work_dir: str,
     num_workers: int,
     harvest_chunk_size: int,
 ) -> dict[str, Any]:
     """Collect unique descriptions, categorical values, and units from all Timelines."""
-    harvest_dir = work_dir / "harvest"
-    parts_dir = harvest_dir / "parts"
-    parts_dir.mkdir(parents=True, exist_ok=True)
+    harvest_dir = os.path.join(work_dir, "harvest")
+    parts_dir = os.path.join(harvest_dir, "parts")
+    os.makedirs(parts_dir, exist_ok=True)
     chunks = [
         patient_paths[start : start + harvest_chunk_size]
         for start in range(0, len(patient_paths), harvest_chunk_size)
@@ -255,8 +246,8 @@ def harvest_texts(
 
     pending_parts = []
     for part_index, chunk in enumerate(chunks):
-        part_path = parts_dir / f"part_{part_index:06d}.json"
-        if not part_path.is_file():
+        part_path = os.path.join(parts_dir, f"part_{part_index:06d}.json")
+        if not os.path.isfile(part_path):
             pending_parts.append((part_index, chunk, part_path))
 
     logger.info(
@@ -295,7 +286,7 @@ def harvest_texts(
     processed_patients = 0
 
     for part_index in range(len(chunks)):
-        part_path = parts_dir / f"part_{part_index:06d}.json"
+        part_path = os.path.join(parts_dir, f"part_{part_index:06d}.json")
         payload = _load_harvest_part(part_path, part_index)
         descriptions.update(payload["descriptions"])
         text_values.update(payload["text_values"])
@@ -319,11 +310,10 @@ def harvest_texts(
         "text_values": text_value_list,
         "units": unit_list,
         "all_texts": all_texts,
-        "all_texts_sha256": _hash_texts(all_texts),
         "patient_count": processed_patients,
         "excluded_datetime_values": excluded_datetime_values,
     }
-    _write_json(harvest_dir / "texts.json", result)
+    _write_json(os.path.join(harvest_dir, "texts.json"), result)
     logger.info(
         "Harvest complete: %d descriptions, %d text values, %d units, %d total strings",
         len(description_list),
@@ -344,7 +334,7 @@ def _mean_pool(model_output: Any, attention_mask: torch.Tensor) -> torch.Tensor:
     return summed_embeddings / token_counts
 
 
-def _load_embedding_part(path: Path, expected_start: int, expected_end: int) -> dict[str, Any]:
+def _load_embedding_part(path: str, expected_start: int, expected_end: int) -> dict[str, Any]:
     payload = torch.load(path, map_location="cpu", weights_only=False)
     if payload.get("format") != "ehr_state.text_embedding_part.v1":
         raise ValueError(f"Unsupported embedding checkpoint format in {path}")
@@ -388,8 +378,8 @@ def _encode_text_part(
 def encode_texts(
     vocabulary: dict[str, Any],
     model_name_or_path: str,
-    output_path: Path,
-    work_dir: Path,
+    output_path: str,
+    work_dir: str,
     device_name: str,
     batch_size: int,
     embedding_part_size: int,
@@ -398,8 +388,8 @@ def encode_texts(
 ) -> None:
     """Encode harvested strings with attention-mask-aware mean pooling."""
     texts = vocabulary["all_texts"]
-    embedding_dir = work_dir / "embedding"
-    parts_dir = embedding_dir / "parts"
+    embedding_dir = os.path.join(work_dir, "embedding")
+    parts_dir = os.path.join(embedding_dir, "parts")
     expected_manifest = {
         "format": "ehr_state.text_embedding_manifest.v1",
         "model_name_or_path": model_name_or_path,
@@ -408,15 +398,14 @@ def encode_texts(
         "max_length": max_length,
         "embedding_part_size": embedding_part_size,
         "text_count": len(texts),
-        "all_texts_sha256": vocabulary["all_texts_sha256"],
     }
     _prepare_manifest(
-        embedding_dir / "manifest.json",
+        os.path.join(embedding_dir, "manifest.json"),
         expected_manifest,
         embedding_dir,
         overwrite,
     )
-    parts_dir.mkdir(parents=True, exist_ok=True)
+    os.makedirs(parts_dir, exist_ok=True)
 
     device = torch.device(device_name)
     if device.type == "cuda" and not torch.cuda.is_available():
@@ -433,7 +422,7 @@ def encode_texts(
     pending_ranges = [
         (part_index, start, end)
         for part_index, (start, end) in enumerate(ranges)
-        if not (parts_dir / f"part_{part_index:06d}.pt").is_file()
+        if not os.path.isfile(os.path.join(parts_dir, f"part_{part_index:06d}.pt"))
     ]
     logger.info(
         "Encoding %d strings with %s on %s: %d/%d pending parts",
@@ -454,7 +443,7 @@ def encode_texts(
                 max_length,
             )
             _save_torch(
-                parts_dir / f"part_{part_index:06d}.pt",
+                os.path.join(parts_dir, f"part_{part_index:06d}.pt"),
                 {
                     "format": "ehr_state.text_embedding_part.v1",
                     "start": start,
@@ -467,7 +456,7 @@ def encode_texts(
     embedding_cache: dict[str, torch.Tensor] = {}
     text_dimension = 0
     for part_index, (start, end) in enumerate(ranges):
-        part_path = parts_dir / f"part_{part_index:06d}.pt"
+        part_path = os.path.join(parts_dir, f"part_{part_index:06d}.pt")
         payload = _load_embedding_part(part_path, start, end)
         embeddings = payload["embeddings"]
         text_dimension = int(embeddings.shape[1])
@@ -493,11 +482,10 @@ def encode_texts(
                 "units": len(vocabulary["units"]),
                 "unique_texts": len(texts),
             },
-            "all_texts_sha256": vocabulary["all_texts_sha256"],
         },
     )
     _write_json(
-        work_dir / "complete.json",
+        os.path.join(work_dir, "complete.json"),
         {
             "format": "ehr_state.mimic_iv_text_embeddings_complete.v1",
             "output": _file_signature(output_path),
@@ -525,30 +513,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "and unit used by MIMIC-IV patient Timelines."
         )
     )
-    parser.add_argument(
-        "--timeline-dir",
-        type=Path,
-        required=True,
-        help="Directory containing one preprocessed patient Timeline parquet per patient.",
-    )
-    parser.add_argument(
-        "--source-data-dir",
-        type=Path,
-        required=True,
-        help="MIMIC-IV root containing the hosp and icu mapping tables.",
-    )
-    parser.add_argument(
-        "--catalog-path",
-        type=Path,
-        required=True,
-        help="Current MIMIC-IV catalog CSV containing description and unit columns.",
-    )
-    parser.add_argument(
-        "--output-path",
-        type=Path,
-        required=True,
-        help="Destination .pt file for the compatible text-to-embedding mapping.",
-    )
+    parser.add_argument("--timeline-dir", required=True, help="Directory containing one preprocessed patient Timeline parquet per patient.")
+    parser.add_argument("--source-data-dir", required=True, help="MIMIC-IV root containing the hosp and icu mapping tables.")
+    parser.add_argument("--catalog-path", required=True, help="Current MIMIC-IV catalog CSV containing description and unit columns.")
+    parser.add_argument("--output-path", required=True, help="Destination .pt file for the compatible text-to-embedding mapping.")
     parser.add_argument(
         "--model-name-or-path",
         default="FremyCompany/BioLORD-2023",
@@ -608,7 +576,7 @@ def _validate_args(args: argparse.Namespace) -> None:
     for argument, value in positive_values.items():
         if value <= 0:
             raise ValueError(f"{argument} must be positive")
-    if args.output_path.suffix != ".pt":
+    if os.path.splitext(args.output_path)[1] != ".pt":
         raise ValueError("--output-path must end with .pt")
 
 
@@ -617,18 +585,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     _validate_args(args)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 
-    timeline_dir = args.timeline_dir.expanduser().resolve()
-    source_data_dir = args.source_data_dir.expanduser().resolve()
-    catalog_path = args.catalog_path.expanduser().resolve()
-    output_path = args.output_path.expanduser().resolve()
-    work_dir = output_path.with_suffix(".work")
+    timeline_dir = os.path.realpath(os.path.expanduser(args.timeline_dir))
+    source_data_dir = os.path.realpath(os.path.expanduser(args.source_data_dir))
+    catalog_path = os.path.realpath(os.path.expanduser(args.catalog_path))
+    output_path = os.path.realpath(os.path.expanduser(args.output_path))
+    work_dir = (os.path.splitext(output_path)[0] + ".work")
 
-    if output_path.exists():
+    if os.path.exists(output_path):
         if not args.overwrite:
             raise FileExistsError(
                 f"Output already exists: {output_path}. Use --overwrite to replace it."
             )
-        output_path.unlink()
+        os.unlink(output_path)
 
     patient_paths = _list_patient_paths(timeline_dir)
     harvest_manifest = _build_harvest_manifest(
@@ -637,9 +605,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_data_dir,
         args.harvest_chunk_size,
     )
-    harvest_dir = work_dir / "harvest"
+    harvest_dir = os.path.join(work_dir, "harvest")
     _prepare_manifest(
-        harvest_dir / "manifest.json",
+        os.path.join(harvest_dir, "manifest.json"),
         harvest_manifest,
         harvest_dir,
         args.overwrite,

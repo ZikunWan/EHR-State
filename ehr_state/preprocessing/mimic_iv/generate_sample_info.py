@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import logging
 import math
+import os
 import re
 import shutil
 from collections import Counter, defaultdict
@@ -15,7 +15,6 @@ from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import Path
 from typing import Any
 
 import pandas as pd
@@ -37,9 +36,9 @@ type EventTasks = dict[str, list[str]]
 class GenerationConfig:
     """Resolved settings for one sample-index generation run."""
 
-    timeline_dir: Path
-    output_dir: Path
-    patient_ids_path: Path | None
+    timeline_dir: str
+    output_dir: str
+    patient_ids_path: str | None
     task_names: tuple[str, ...]
     num_workers: int
     batch_size: int
@@ -56,7 +55,10 @@ class RuntimeContext:
 @dataclass(frozen=True)
 class PatientSource:
     subject_id: str
-    path: Path
+    path: str
+
+
+from ehr_state.utils import file_signature, glob_paths, read_text, unlink_if_exists, write_text
 
 
 def _clean_text(value: Any) -> str | None:
@@ -110,7 +112,7 @@ def _is_before(first_time: Any, second_time: Any) -> bool:
     return first < second
 
 
-def _read_timeline(path: Path) -> list[TimelineBlock]:
+def _read_timeline(path: str) -> list[TimelineBlock]:
     frame = pd.read_parquet(path)
     required_columns = {"file_name", "starttime", "endtime", "hadm_id", "items"}
     missing_columns = sorted(required_columns - set(frame.columns))
@@ -545,12 +547,12 @@ def _patient_samples(source: PatientSource, context: RuntimeContext) -> list[Sam
 
 
 def _load_patient_sources(config: GenerationConfig) -> list[PatientSource]:
-    if not config.timeline_dir.is_dir():
+    if not os.path.isdir(config.timeline_dir):
         raise FileNotFoundError(f"Patient Timeline directory not found: {config.timeline_dir}")
 
     if config.patient_ids_path is None:
-        paths = sorted(config.timeline_dir.glob("*.parquet"))
-        sources = [PatientSource(path.stem, path) for path in paths]
+        paths = sorted(glob_paths(config.timeline_dir, "*.parquet"))
+        sources = [PatientSource(os.path.splitext(os.path.basename(path))[0], path) for path in paths]
     else:
         frame = pd.read_csv(config.patient_ids_path, dtype={"subject_id": str})
         if "subject_id" not in frame.columns:
@@ -559,10 +561,10 @@ def _load_patient_sources(config: GenerationConfig) -> list[PatientSource]:
             )
         patient_ids = sorted(set(frame["subject_id"].dropna().astype(str)))
         sources = [
-            PatientSource(subject_id, config.timeline_dir / f"{subject_id}.parquet")
+            PatientSource(subject_id, os.path.join(config.timeline_dir, f"{subject_id}.parquet"))
             for subject_id in patient_ids
         ]
-        missing_paths = [source.path for source in sources if not source.path.is_file()]
+        missing_paths = [source.path for source in sources if not os.path.isfile(source.path)]
         if missing_paths:
             preview = ", ".join(str(path) for path in missing_paths[:5])
             raise FileNotFoundError(
@@ -574,33 +576,26 @@ def _load_patient_sources(config: GenerationConfig) -> list[PatientSource]:
     return sources
 
 
-def _update_file_signature(digest: Any, path: Path, root: Path) -> None:
-    stat = path.stat()
-    digest.update(str(path.relative_to(root)).encode())
-    digest.update(f":{stat.st_size}:{stat.st_mtime_ns}\n".encode())
+def _input_signature(config: GenerationConfig, sources: Sequence[PatientSource]) -> dict:
+    return {
+        "sources": {str(os.path.relpath(s.path, config.timeline_dir)): file_signature(s.path) for s in sources},
+        "builder": file_signature(__file__),
+        "tasks": list(config.task_names),
+    }
 
 
-def _input_signature(config: GenerationConfig, sources: Sequence[PatientSource]) -> str:
-    digest = hashlib.sha256()
-    for source in sources:
-        _update_file_signature(digest, source.path, config.timeline_dir)
-    digest.update(Path(__file__).read_bytes())
-    digest.update(json.dumps(config.task_names).encode())
-    return digest.hexdigest()
-
-
-def _atomic_write_json(payload: dict[str, Any], path: Path) -> None:
-    temporary_path = path.with_suffix(f"{path.suffix}.tmp")
+def _atomic_write_json(payload: dict[str, Any], path: str) -> None:
+    temporary_path = os.fspath(path) + ".tmp"
     try:
-        temporary_path.write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        write_text(temporary_path, json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
         shutil.copyfile(temporary_path, path)
     finally:
-        temporary_path.unlink(missing_ok=True)
+        unlink_if_exists(temporary_path)
 
 
-def _read_json(path: Path) -> dict[str, Any]:
+def _read_json(path: str) -> dict[str, Any]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(read_text(path, encoding="utf-8"))
     except json.JSONDecodeError as error:
         raise ValueError(f"Invalid JSON file: {path}") from error
     if not isinstance(payload, dict):
@@ -608,11 +603,11 @@ def _read_json(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _manifest(config: GenerationConfig, patient_count: int, signature: str) -> dict[str, Any]:
+def _manifest(config: GenerationConfig, patient_count: int, signature: dict) -> dict[str, Any]:
     return {
-        "timeline_dir": str(config.timeline_dir.resolve()),
+        "timeline_dir": os.path.realpath(config.timeline_dir),
         "patient_ids_path": (
-            str(config.patient_ids_path.resolve()) if config.patient_ids_path else None
+            os.path.realpath(config.patient_ids_path) if config.patient_ids_path else None
         ),
         "task_names": list(config.task_names),
         "patient_count": patient_count,
@@ -624,21 +619,21 @@ def _manifest(config: GenerationConfig, patient_count: int, signature: str) -> d
 def _prepare_run(
     config: GenerationConfig,
     manifest: dict[str, Any],
-) -> tuple[Path, bool]:
-    config.output_dir.mkdir(parents=True, exist_ok=True)
-    parts_dir = config.output_dir / ".sample_info_parts"
-    parts_manifest_path = parts_dir / "manifest.json"
-    completion_path = config.output_dir / "sample_info_complete.json"
-    output_paths = [config.output_dir / f"{task_name}.csv" for task_name in config.task_names]
+) -> tuple[str, bool]:
+    os.makedirs(config.output_dir, exist_ok=True)
+    parts_dir = os.path.join(config.output_dir, ".sample_info_parts")
+    parts_manifest_path = os.path.join(parts_dir, "manifest.json")
+    completion_path = os.path.join(config.output_dir, "sample_info_complete.json")
+    output_paths = [os.path.join(config.output_dir, f"{task_name}.csv") for task_name in config.task_names]
 
     if config.overwrite:
         shutil.rmtree(parts_dir, ignore_errors=True)
-        completion_path.unlink(missing_ok=True)
+        unlink_if_exists(completion_path)
         for path in output_paths:
-            path.unlink(missing_ok=True)
-    elif completion_path.is_file():
+            unlink_if_exists(path)
+    elif os.path.isfile(completion_path):
         completion = _read_json(completion_path)
-        if completion.get("run") == manifest and all(path.is_file() for path in output_paths):
+        if completion.get("run") == manifest and all(os.path.isfile(path) for path in output_paths):
             logger.info("Sample information is already complete in %s", config.output_dir)
             return parts_dir, True
         raise FileExistsError(
@@ -646,7 +641,7 @@ def _prepare_run(
             "Use --overwrite to replace it."
         )
 
-    if parts_manifest_path.is_file():
+    if os.path.isfile(parts_manifest_path):
         if _read_json(parts_manifest_path) != manifest:
             raise ValueError(
                 f"Checkpoint settings do not match the current run: {parts_dir}. "
@@ -655,41 +650,41 @@ def _prepare_run(
         logger.info("Resuming sample generation from %s", parts_dir)
         return parts_dir, False
 
-    if any(path.exists() for path in output_paths):
+    if any(os.path.exists(path) for path in output_paths):
         raise FileExistsError(
             f"Sample-information outputs already exist in {config.output_dir}. "
             "Use --overwrite to replace them."
         )
 
-    parts_dir.mkdir(parents=True, exist_ok=False)
+    os.makedirs(parts_dir, exist_ok=False)
     _atomic_write_json(manifest, parts_manifest_path)
     return parts_dir, False
 
 
-def _write_part(samples: Iterable[SampleInfo], path: Path) -> None:
-    temporary_path = path.with_suffix(".tmp")
+def _write_part(samples: Iterable[SampleInfo], path: str) -> None:
+    temporary_path = (os.path.splitext(path)[0] + ".tmp")
     try:
-        with temporary_path.open("w", encoding="utf-8") as file:
+        with open(temporary_path, "w", encoding="utf-8") as file:
             for sample in samples:
                 file.write(json.dumps(sample, ensure_ascii=False))
                 file.write("\n")
         shutil.copyfile(temporary_path, path)
     finally:
-        temporary_path.unlink(missing_ok=True)
+        unlink_if_exists(temporary_path)
 
 
 def _generate_parts(
     config: GenerationConfig,
     sources: Sequence[PatientSource],
     context: RuntimeContext,
-    parts_dir: Path,
-) -> list[Path]:
+    parts_dir: str,
+) -> list[str]:
     batches = [
         sources[start : start + config.batch_size]
         for start in range(0, len(sources), config.batch_size)
     ]
     part_paths = [
-        parts_dir / f"part_{batch_index:06d}.jsonl" for batch_index in range(len(batches))
+        os.path.join(parts_dir, f"part_{batch_index:06d}.jsonl") for batch_index in range(len(batches))
     ]
 
     with (
@@ -697,7 +692,7 @@ def _generate_parts(
         tqdm(total=len(sources), desc="Generating sample information", unit="patient") as progress,
     ):
         for batch, part_path in zip(batches, part_paths, strict=True):
-            if not part_path.is_file():
+            if not os.path.isfile(part_path):
                 batch_results = executor.map(
                     lambda source: _patient_samples(source, context),
                     batch,
@@ -710,8 +705,8 @@ def _generate_parts(
     return part_paths
 
 
-def _read_part(path: Path) -> Iterable[SampleInfo]:
-    with path.open(encoding="utf-8") as file:
+def _read_part(path: str) -> Iterable[SampleInfo]:
+    with open(path, encoding="utf-8") as file:
         for line_number, line in enumerate(file, start=1):
             try:
                 sample = json.loads(line)
@@ -749,7 +744,7 @@ def _serialized_target(target: Any) -> str | int:
 
 
 def _inspect_parts(
-    part_paths: Sequence[Path],
+    part_paths: Sequence[str],
 ) -> tuple[dict[str, Counter[str]], dict[str, set[str]], Counter[str]]:
     target_counts: dict[str, Counter[str]] = defaultdict(Counter)
     task_columns: dict[str, set[str]] = defaultdict(set)
@@ -779,22 +774,22 @@ def _ordered_columns(columns: set[str]) -> list[str]:
 
 def _write_task_outputs(
     config: GenerationConfig,
-    part_paths: Sequence[Path],
+    part_paths: Sequence[str],
     target_counts: dict[str, Counter[str]],
     task_columns: dict[str, set[str]],
 ) -> None:
     temporary_paths = {
-        task_name: config.output_dir / f".{task_name}.csv.tmp" for task_name in config.task_names
+        task_name: os.path.join(config.output_dir, f".{task_name}.csv.tmp") for task_name in config.task_names
     }
     final_paths = {
-        task_name: config.output_dir / f"{task_name}.csv" for task_name in config.task_names
+        task_name: os.path.join(config.output_dir, f"{task_name}.csv") for task_name in config.task_names
     }
     files: dict[str, Any] = {}
     writers: dict[str, csv.DictWriter] = {}
     try:
         for task_name in config.task_names:
             columns = _ordered_columns(task_columns.get(task_name, set()))
-            file = temporary_paths[task_name].open("w", encoding="utf-8", newline="")
+            file = open(temporary_paths[task_name], "w", encoding="utf-8", newline="")
             writer = csv.DictWriter(file, fieldnames=columns, extrasaction="ignore")
             writer.writeheader()
             files[task_name] = file
@@ -813,14 +808,14 @@ def _write_task_outputs(
         for file in files.values():
             file.close()
         for path in temporary_paths.values():
-            path.unlink(missing_ok=True)
+            unlink_if_exists(path)
         raise
     else:
         for file in files.values():
             file.close()
         for task_name in config.task_names:
             shutil.copyfile(temporary_paths[task_name], final_paths[task_name])
-            temporary_paths[task_name].unlink()
+            os.unlink(temporary_paths[task_name])
 
 
 def generate_sample_info(config: GenerationConfig) -> Counter[str]:
@@ -831,7 +826,7 @@ def generate_sample_info(config: GenerationConfig) -> Counter[str]:
     manifest = _manifest(config, len(sources), signature)
     parts_dir, already_complete = _prepare_run(config, manifest)
     if already_complete:
-        completion = _read_json(config.output_dir / "sample_info_complete.json")
+        completion = _read_json(os.path.join(config.output_dir, "sample_info_complete.json"))
         return Counter(completion.get("sample_counts", {}))
 
     part_paths = _generate_parts(config, sources, context, parts_dir)
@@ -839,7 +834,7 @@ def generate_sample_info(config: GenerationConfig) -> Counter[str]:
     _write_task_outputs(config, part_paths, target_counts, task_columns)
 
     completion = {"run": manifest, "sample_counts": dict(sample_counts)}
-    _atomic_write_json(completion, config.output_dir / "sample_info_complete.json")
+    _atomic_write_json(completion, os.path.join(config.output_dir, "sample_info_complete.json"))
     shutil.rmtree(parts_dir)
     return sample_counts
 
@@ -855,23 +850,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate MIMIC-IV task indexes from grouped patient Timelines."
     )
-    parser.add_argument(
-        "--timeline-dir",
-        type=Path,
-        required=True,
-        help="Directory containing one grouped Timeline Parquet file per patient.",
-    )
-    parser.add_argument(
-        "--output-dir",
-        type=Path,
-        required=True,
-        help="Directory for per-task sample-information CSV files.",
-    )
-    parser.add_argument(
-        "--patient-ids-path",
-        type=Path,
-        help="Optional CSV containing the subject_id patients to process.",
-    )
+    parser.add_argument("--timeline-dir", required=True, help="Directory containing one grouped Timeline Parquet file per patient.")
+    parser.add_argument("--output-dir", required=True, help="Directory for per-task sample-information CSV files.")
+    parser.add_argument("--patient-ids-path", help="Optional CSV containing the subject_id patients to process.")
     parser.add_argument("--tasks", type=_parse_task_names, required=True)
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=500)

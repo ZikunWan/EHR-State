@@ -5,15 +5,15 @@ import argparse
 import csv
 import json
 import math
+import os
 import random
 import re
 from collections import Counter, defaultdict
 from itertools import combinations
-from pathlib import Path
 
 import torch
 
-from ehr_state.utils import sha256_file as digest
+from ehr_state.utils import file_signature, glob_paths, read_text, write_text
 
 FLOW = {'Flowsheet - laboratory', 'Flowsheet - vital signs',
         'Flowsheet - weight, height, and head circumference'}
@@ -21,19 +21,19 @@ MASS_MOLAR = 'Mass-Molar conversion'
 
 
 def read_csv(path):
-    with Path(path).open(encoding='utf-8-sig', newline='') as handle:
+    with open(os.fspath(path), encoding='utf-8-sig', newline='') as handle:
         return list(csv.DictReader(handle))
 
 
 def load_loinc(root, wanted):
-    root = Path(root)
-    terms = {r['LOINC_NUM']: r for r in read_csv(root/'LoincTable/Loinc.csv')
+    root = os.fspath(root)
+    terms = {r['LOINC_NUM']: r for r in read_csv(os.path.join(root, 'LoincTable/Loinc.csv'))
              if r['LOINC_NUM'] in wanted}
-    directory = root/'AccessoryFiles/GroupFile'
-    groups = {r['GroupId']: r for r in read_csv(directory/'Group.csv')
+    directory = os.path.join(root, 'AccessoryFiles/GroupFile')
+    groups = {r['GroupId']: r for r in read_csv(os.path.join(directory, 'Group.csv'))
               if r['Status'].lower() == 'active'}
     weights = {}
-    for row in read_csv(directory/'GroupAttributes.csv'):
+    for row in read_csv(os.path.join(directory, 'GroupAttributes.csv')):
         if row['Type'] == 'MolecularWeightOfAnalyte':
             match = re.fullmatch(r'\s*([\d.eE+\-]+)\s*(kDa|Da|g/mol|g/mole)?\s*',row['Value'])
             if not match:
@@ -43,7 +43,7 @@ def load_loinc(root, wanted):
                 weights[row['GroupId']] = value
     members = defaultdict(set)
     categories = {}
-    for row in read_csv(directory/'GroupLoincTerms.csv'):
+    for row in read_csv(os.path.join(directory, 'GroupLoincTerms.csv')):
         gid, code = row['GroupId'], row['LoincNumber']
         if gid in groups and code in terms and terms[code]['SCALE_TYP'] == 'Qn':
             members[gid].add('LOINC/'+code)
@@ -287,37 +287,37 @@ def continuous_items(payload, bins, *, items_per_family=128, seed=42):
 def build_cache(sequence_dir,output,loinc_root, *, items_per_family=128, seed=42):
     from ehr_state.datasets.mimic_iv.dataset import ParquetSequenceStore
 
-    sequence_dir,output,loinc_root = map(Path,(sequence_dir,output,loinc_root))
-    adapter = torch.load(sequence_dir/'adapter.pt',map_location='cpu',weights_only=False,mmap=True)
-    bins_path = sequence_dir.parent/'layer2/numeric_bins.json'
-    bins = json.loads(bins_path.read_text())
+    sequence_dir,output,loinc_root = map(os.fspath,(sequence_dir,output,loinc_root))
+    adapter = torch.load(os.path.join(sequence_dir, 'adapter.pt'),map_location='cpu',weights_only=False,mmap=True)
+    bins_path = os.path.join((os.path.dirname(sequence_dir) or "."), 'layer2/numeric_bins.json')
+    bins = json.loads(read_text(bins_path))
     meta = adapter['metadata']
     # Continuous draws need a shared interval, not four distinct old grid points.
     payload = build_records(bins,meta['component_vocab'],meta['numeric_feature_keys'],loinc_root,minimum_reference_values=0)
     payload = continuous_items(payload,bins,items_per_family=items_per_family,seed=seed)
     source = ParquetSequenceStore(sequence_dir,split='train',cached_shards=1)
     assert source.index['split'].eq('train').all()
-    files = [loinc_root/'LoincTable/Loinc.csv']+sorted((loinc_root/'AccessoryFiles/GroupFile').glob('*'))
+    files = [os.path.join(loinc_root, 'LoincTable/Loinc.csv')]+sorted(glob_paths(os.path.join(loinc_root, 'AccessoryFiles/GroupFile'), '*'))
     payload['metadata'] = dict(version='loinc_groups_continuous_v2',finite=True,seed=seed,items_per_family=items_per_family,loinc_version='2.83',
-        source_cache_identity=source.cache_identity,adapter_sha256=digest(sequence_dir/'adapter.pt'),
-        numeric_bins_sha256=digest(bins_path),loinc_files={str(f.relative_to(loinc_root)):digest(f) for f in files if f.is_file()},
+        source_cache_identity=source.cache_identity,adapter_signature=file_signature(os.path.join(sequence_dir, 'adapter.pt')),
+        numeric_bins_signature=file_signature(bins_path),loinc_files={str(os.path.relpath(f, loinc_root)):file_signature(f) for f in files if os.path.isfile(f)},
         train_only=True,reference_values='uniform continuous draws inside train quantile intervals clipped to both renderings train ranges',
         sampling='interval-balanced synthetic sampling; cross-Code priority; 4 quantities x 2 renderings per item; one finite pass per run',
         renderings='original train-observed (Code, unit); synthetic equivalent values; no patient matching',
         unit_conversion='Pint base units; LOINC Group molecular weight only for MCnc/SCnc concentration bridges',
         time_unit=meta['time_unit'],sequence_granularity=meta['sequence_granularity'],
         sequence_granularity_by_dataset=meta['sequence_granularity_by_dataset'])
-    output.parent.mkdir(parents=True,exist_ok=True)
+    os.makedirs((os.path.dirname(output) or "."), exist_ok=True)
     torch.save(payload,output)
-    output.with_suffix('.json').write_text(json.dumps({k:v for k,v in payload.items() if k!='train'},ensure_ascii=False,indent=2)+'\n')
+    write_text((os.path.splitext(output)[0] + '.json'), json.dumps({k:v for k,v in payload.items() if k!='train'},ensure_ascii=False,indent=2)+'\n')
     return payload
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--sequence-dir',type=Path,required=True)
-    parser.add_argument('--loinc-root',type=Path,required=True)
-    parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--sequence-dir', required=True)
+    parser.add_argument('--loinc-root', required=True)
+    parser.add_argument('--output', required=True)
     parser.add_argument('--items-per-family',type=int,default=128)
     parser.add_argument('--seed',type=int,default=42)
     args = parser.parse_args()

@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
+import os
 from datetime import datetime
-from pathlib import Path
 
 import numpy as np
 import torch
@@ -14,6 +13,7 @@ import torch
 from ehr_state.datasets.pds.task_info import SAE_PROTOCOL, SAE_TASK, TASK_INFO
 from ehr_state.models.objectives import TASK_CLASSIFICATION
 from ehr_state.preprocessing.pds.prepare_visit_sae import input_indices, read_rows
+from ehr_state.utils import file_signature, write_text
 
 
 def build_cache(source, windows, labels):
@@ -48,7 +48,7 @@ def build_cache(source, windows, labels):
     spec = dict(name=SAE_TASK, type="classification", binary=True, prototype_keys=list(texts))
     output_metadata = {
         key: value for key, value in metadata.items()
-        if not key.startswith("tte_") and key not in {"diagnostic_only", "label_sha256"}
+        if not key.startswith("tte_") and key not in {"diagnostic_only", "label_signature"}
     }
     output_metadata.update(task_specs=[spec], task_protocol=SAE_PROTOCOL)
     output = dict(metadata=output_metadata, sequences=sequences)
@@ -94,24 +94,24 @@ def build_cache(source, windows, labels):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-cache", type=Path, required=True)
-    parser.add_argument("--component-embeddings", type=Path, required=True)
-    parser.add_argument("--source-windows", type=Path, required=True)
-    parser.add_argument("--sae-labels", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--source-cache", required=True)
+    parser.add_argument("--component-embeddings", required=True)
+    parser.add_argument("--source-windows", required=True)
+    parser.add_argument("--sae-labels", required=True)
+    parser.add_argument("--output", required=True)
     args = parser.parse_args()
-    from ehr_state.training.pretraining import load_component_embeddings
+    from ehr_state.training.pretraining.train import load_component_embeddings
 
     cache = torch.load(args.source_cache, map_location="cpu", weights_only=False)
     result, texts = build_cache(cache, read_rows(args.source_windows), read_rows(args.sae_labels))
-    result["metadata"]["label_sha256"] = hashlib.sha256(args.sae_labels.read_bytes()).hexdigest()
+    result["metadata"]["label_signature"] = file_signature(args.sae_labels)
     components = load_component_embeddings(args.component_embeddings, cache["metadata"])
     if components.ndim != 2 or components.shape[0] != cache["metadata"]["component_vocab_size"]:
         raise ValueError("Component embedding matrix does not match the trial vocabulary")
-    args.output.mkdir(parents=True, exist_ok=False)
-    torch.save(result, args.output / "downstream.pt")
-    torch.save({"component_embeddings": components}, args.output / "component_embeddings.pt")
-    (args.output / "prototype_texts.json").write_text(json.dumps(texts, indent=2) + "\n", encoding="utf-8")
+    os.makedirs(args.output, exist_ok=False)
+    torch.save(result, os.path.join(args.output, "downstream.pt"))
+    torch.save({"component_embeddings": components}, os.path.join(args.output, "component_embeddings.pt"))
+    write_text(os.path.join(args.output, "prototype_texts.json"), json.dumps(texts, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -8,7 +8,6 @@ import time
 import warnings
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -67,7 +66,7 @@ def read_eicu_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
     sample, offsets = store.read_contiguous(row)
     if store.metadata.get("time_origin") == "per_dataset_demographic_age":
         if store.age_days_by_stay is None:
-            anchors = pd.read_csv(store.directory / "age_anchors.csv", dtype={"stay_id": str})
+            anchors = pd.read_csv(os.path.join(store.directory, "age_anchors.csv"), dtype={"stay_id": str})
             store.age_days_by_stay = dict(zip(anchors["stay_id"], anchors["age_days"], strict=True))
         age_days = store.age_days_by_stay[row["stay_id"]]
         sample["time_origin_days"] = age_days + offsets[0] / 1440.0
@@ -77,7 +76,7 @@ def read_eicu_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
 
 
 def legacy_eicu_stay_positions(
-    root: Path, index: pd.DataFrame, segments: pd.DataFrame, *, split: str
+    root: str, index: pd.DataFrame, segments: pd.DataFrame, *, split: str
 ) -> tuple[np.ndarray, np.ndarray]:
     """Map legacy ICU stay row positions to hospital sequence indices and age offsets."""
     split_rows = index.loc[index["split"] == split]
@@ -87,10 +86,10 @@ def legacy_eicu_stay_positions(
         for row in segments.itertuples(index=False)
         if row.source_sequence_id.startswith("eicu:stay:") and row.sequence_id in parents
     }
-    base = root / "input/cache/timeline_mimic_iv_eicu"
-    legacy = base / "v5_diagnoses/legacy_eicu/sequence_index.csv"
-    if not legacy.exists():
-        legacy = base / "v2/ntp_adapter_age_days/sequence_index.csv"
+    base = os.path.join(root, "input/cache/timeline_mimic_iv_eicu")
+    legacy = os.path.join(base, "v5_diagnoses/legacy_eicu/sequence_index.csv")
+    if not os.path.exists(legacy):
+        legacy = os.path.join(base, "v2/ntp_adapter_age_days/sequence_index.csv")
     old_stays = pd.read_csv(legacy, usecols=["stay_id"], dtype=str, keep_default_na=False)
     positions = [stays.get(stay, (-1, np.nan)) for stay in old_stays["stay_id"]]
     return (
@@ -102,10 +101,10 @@ def legacy_eicu_stay_positions(
 class EICUDataset(Dataset):
     @staticmethod
     def from_cache(
-        cache: Mapping | str | Path,
+        cache: Mapping | str | os.PathLike[str],
         *,
         split: str,
-        sequences: Sequence | str | Path | None = None,
+        sequences: Sequence | str | os.PathLike[str] | None = None,
         max_events: int | None = None,
         component_mapping: np.ndarray | None = None,
     ) -> EncodedTaskDataset:

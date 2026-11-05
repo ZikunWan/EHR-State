@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -18,6 +18,7 @@ from torch.utils.data import Dataset
 from ehr_state.datasets.mimic_iv.event_context import age_at_time, event_context
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
 from ehr_state.datasets.mimic_iv.task_info import get_task_info
+from ehr_state.utils import file_signature, read_text
 
 type TimelineBlock = dict[str, Any]
 type TimelineRow = dict[str, Any]
@@ -25,9 +26,9 @@ type SampleInfo = dict[str, Any]
 type DatasetSample = dict[str, Any]
 
 
-def read_patient_timeline(path: str | Path) -> list[TimelineBlock]:
+def read_patient_timeline(path: str | os.PathLike[str]) -> list[TimelineBlock]:
     """Read one patient Timeline and decode its grouped raw event items."""
-    timeline_path = Path(path)
+    timeline_path = os.fspath(path)
     frame = pd.read_parquet(timeline_path)
     required_columns = {"file_name", "starttime", "endtime", "hadm_id", "items"}
     missing_columns = sorted(required_columns - set(frame.columns))
@@ -320,10 +321,10 @@ class MimicIVDataset(Dataset):
 
     @staticmethod
     def from_cache(
-        cache: Mapping | str | Path,
+        cache: Mapping | str | os.PathLike[str],
         *,
         split: str,
-        sequences: Sequence | str | Path | None = None,
+        sequences: Sequence | str | os.PathLike[str] | None = None,
         max_events: int | None = None,
         component_mapping: np.ndarray | None = None,
     ) -> EncodedTaskDataset:
@@ -335,24 +336,24 @@ class MimicIVDataset(Dataset):
 
     def __init__(
         self,
-        root_dir: str | Path,
-        sample_info_path: str | Path,
+        root_dir: str | os.PathLike[str],
+        sample_info_path: str | os.PathLike[str],
         *,
-        mapping_dir: str | Path | None = None,
+        mapping_dir: str | os.PathLike[str] | None = None,
         itemid_representation: str = "description",
-        concept_map_dir: str | Path | None = None,
+        concept_map_dir: str | os.PathLike[str] | None = None,
     ) -> None:
-        self.root_dir = Path(root_dir)
-        self.patient_dir = self.root_dir / "patients_ehr"
-        self.mapping_dir = Path(mapping_dir) if mapping_dir else self.root_dir / "index_mapping"
-        self.sample_info_path = Path(sample_info_path)
+        self.root_dir = os.fspath(root_dir)
+        self.patient_dir = os.path.join(self.root_dir, "patients_ehr")
+        self.mapping_dir = os.fspath(mapping_dir) if mapping_dir else os.path.join(self.root_dir, "index_mapping")
+        self.sample_info_path = os.fspath(sample_info_path)
         self.itemid_representation = itemid_representation
         if itemid_representation != "description":
             raise ValueError("Dataset Item must use descriptions; Code is separate metadata")
 
-        if not self.patient_dir.is_dir():
+        if not os.path.isdir(self.patient_dir):
             raise FileNotFoundError(f"Patient Timeline directory not found: {self.patient_dir}")
-        if not self.sample_info_path.is_file():
+        if not os.path.isfile(self.sample_info_path):
             raise FileNotFoundError(f"Sample information file not found: {self.sample_info_path}")
 
         self.converter = MIMICIVStringConvertor(
@@ -363,7 +364,7 @@ class MimicIVDataset(Dataset):
         self.task_info = get_task_info()
         self.sample_info = self._read_sample_info(self.sample_info_path)
 
-    def _read_sample_info(self, path: Path) -> list[SampleInfo]:
+    def _read_sample_info(self, path: str) -> list[SampleInfo]:
         frame = pd.read_csv(path, dtype={"subject_id": str, "hadm_id": str})
         required_columns = {"subject_id", "context_begin", "context_end", "task"}
         missing_columns = sorted(required_columns - set(frame.columns))
@@ -387,7 +388,7 @@ class MimicIVDataset(Dataset):
     def _build_sample(self, index: int) -> DatasetSample:
         sample_info = self.sample_info[index]
         subject_id = str(sample_info["subject_id"])
-        patient_timeline = read_patient_timeline(self.patient_dir / f"{subject_id}.parquet")
+        patient_timeline = read_patient_timeline(os.path.join(self.patient_dir, f"{subject_id}.parquet"))
 
         context_begin = int(sample_info["context_begin"])
         context_end = int(sample_info["context_end"])
@@ -568,10 +569,10 @@ class EncodedTaskDataset(Dataset):
 
     def __init__(
         self,
-        cache: Mapping | str | Path,
+        cache: Mapping | str | os.PathLike[str],
         *,
         split: str,
-        sequences: Sequence | str | Path | None = None,
+        sequences: Sequence | str | os.PathLike[str] | None = None,
         max_events: int | None = None,
         component_mapping: np.ndarray | None = None,
         sequence_reader: Callable[[ParquetSequenceStore, pd.Series], dict] | None = None,
@@ -580,7 +581,7 @@ class EncodedTaskDataset(Dataset):
             raise ValueError("Expected split train, val, validation, or test")
         if max_events is not None and max_events < 1:
             raise ValueError("max_events must be positive")
-        if isinstance(cache, (str, Path)):
+        if isinstance(cache, (str, os.PathLike)):
             cache = torch.load(cache, map_location="cpu", weights_only=False)
         self.split = "val" if split == "validation" else split
         cache_split = "validation" if self.split == "val" and "validation" in cache else self.split
@@ -590,7 +591,7 @@ class EncodedTaskDataset(Dataset):
         self.time_unit = metadata.get("time_unit", "hours")
         if self.time_unit not in {"hours", "days"}:
             raise ValueError("Expected history times in hours or days")
-        if isinstance(sequences, (str, Path)):
+        if isinstance(sequences, (str, os.PathLike)):
             sequence_split = None if metadata.get("global_sequence_index") else self.split
             sequences = ParquetSequenceStore(
                 sequences, split=sequence_split, reader=sequence_reader
@@ -645,7 +646,7 @@ class ParquetSequenceStore(Sequence):
 
     def __init__(
         self,
-        directory: str | Path,
+        directory: str | os.PathLike[str],
         *,
         split: str | None,
         cached_shards: int = 2,
@@ -653,12 +654,16 @@ class ParquetSequenceStore(Sequence):
     ) -> None:
         if split not in {None, "train", "val", "test"} or cached_shards < 1:
             raise ValueError("Expected train/val/test/None and cached_shards >= 1")
-        self.directory = Path(directory)
-        complete = json.loads((self.directory / "complete.json").read_text())
-        self.cache_identity = dict(complete.get("sha256", {}))
+        self.directory = os.path.normpath(directory)
+        complete = json.loads(read_text(os.path.join(self.directory, "complete.json")))
         if complete["format"] != "ehr_state.sharded_ntp.v1":
             raise ValueError("Unsupported sharded NTP cache format")
-        payload = torch.load(self.directory / "adapter.pt", map_location="cpu", weights_only=False)
+        self.cache_identity = {
+            name: file_signature(os.path.join(self.directory, name))
+            for name in ("adapter.pt", "sequence_index.csv", "segments.csv")
+            if os.path.isfile(os.path.join(self.directory, name))
+        }
+        payload = torch.load(os.path.join(self.directory, "adapter.pt"), map_location="cpu", weights_only=False)
         self.metadata = payload["metadata"]
         self.age_days_by_stay: dict[str, float] | None = None
         self.segments = None
@@ -669,7 +674,7 @@ class ParquetSequenceStore(Sequence):
             ):
                 raise ValueError("Expected a segmented age-days adapter")
             self.segments = pd.read_csv(
-                self.directory / "segments.csv",
+                os.path.join(self.directory, "segments.csv"),
                 dtype={"file": str, "sequence_id": str, "source_sequence_id": str},
                 keep_default_na=False,
             )
@@ -681,10 +686,10 @@ class ParquetSequenceStore(Sequence):
         self.components = np.asarray(payload["event_components"], dtype=np.int64)
         # The adapter and layer-2 cache are sibling directories. Deriving this
         # path keeps a copied training bundle independent of its build machine.
-        self.layer2 = self.directory.parent / "layer2"
+        self.layer2 = os.path.join((os.path.dirname(self.directory) or "."), "layer2")
         self.shard_signatures = payload["shard_signatures"]
         frame = pd.read_csv(
-            self.directory / "sequence_index.csv",
+            os.path.join(self.directory, "sequence_index.csv"),
             dtype=dict.fromkeys(
                 (
                     "sequence_id",
@@ -721,11 +726,11 @@ class ParquetSequenceStore(Sequence):
 
     def _read_rows(self, filename: str, start: int, count: int, sequence_id: str) -> pa.Table:
         if filename not in self._tables:
-            stat = (self.layer2 / filename).stat()
+            stat = os.stat(os.path.join(self.layer2, filename))
             if [stat.st_size, stat.st_mtime_ns] != self.shard_signatures[filename]:
                 raise ValueError("Layer-2 shard changed after adapter preparation")
             table = pq.read_table(
-                self.layer2 / filename,
+                os.path.join(self.layer2, filename),
                 columns=[
                     "token_id",
                     "time",
@@ -855,22 +860,23 @@ class IndexedTimelineWindows:
     )
 
     def __init__(self, directory, *, source_directory, expected_identity):
-        self.directory = Path(directory)
-        metadata = json.loads((self.directory / "complete.json").read_text())
-        if metadata["source_cache_identity"] != expected_identity:
+        self.directory = os.fspath(directory)
+        metadata = json.loads(read_text(os.path.join(self.directory, "complete.json")))
+        recorded = metadata["source_cache_identity"]
+        if recorded and all(isinstance(value, list) for value in recorded.values()) and recorded != expected_identity:
             raise ValueError("Indexed windows belong to a different patient/split/vocabulary cache")
         for name, signature in metadata["signatures"].items():
-            stat = (self.directory / name).stat()
+            stat = os.stat(os.path.join(self.directory, name))
             if [stat.st_size, stat.st_mtime_ns] != signature:
                 raise ValueError(f"Indexed window file changed after verification: {name}")
-        self.offsets = np.load(self.directory / "offsets.npy", mmap_mode="r")
+        self.offsets = np.load(os.path.join(self.directory, "offsets.npy"), mmap_mode="r")
         adapter = torch.load(
-            Path(source_directory) / "adapter.pt", map_location="cpu", weights_only=False
+            os.path.join(os.fspath(source_directory), "adapter.pt"), map_location="cpu", weights_only=False
         )
         self.components = np.asarray(adapter["event_components"], dtype=np.int64)
         self.arrays = {
             key: np.memmap(
-                self.directory / f"{key}.bin", mode="r", dtype=dtype, shape=(metadata["events"],)
+                os.path.join(self.directory, f"{key}.bin"), mode="r", dtype=dtype, shape=(metadata["events"],)
             )
             for key, dtype in self.DTYPES.items()
         }

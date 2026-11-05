@@ -18,16 +18,14 @@ Each server needs GitHub access for the SSH clone. To update an existing checkou
 
 The training entry points are `ehr_state.training.pretraining` and `ehr_state.training.post_training`. For pretraining, supply the run YAML through `--config` and the architecture through `model_config` or `--model-config`. Relative paths in the run YAML resolve from its directory. Supervised post-training takes its experiment JSON through `--config`. Publish each released checkpoint with its `resolved_config.json`.
 
-Run NTP pretraining with the configuration for your experiment. DeepSpeed uses the GPUs visible to the launcher.
+Pretraining combines next-token cross-entropy, next-event interval loss, value ranking, and value-unit equivalence. Configure the train/validation sequence cache under `data.sequence_cache` and the auxiliary training caches under `data.ranking_cache` and `data.value_unit_cache`.
 
 ```bash
 deepspeed --no_local_rank --module ehr_state.training.pretraining \
-  --config /path/to/pretrain_ntp.yaml --model-config /path/to/model.yaml
+  --config /path/to/pretraining.yaml --model-config /path/to/model.yaml
 ```
 
-`training.epochs` determines the available sampler updates. The optional `training.max_steps` stops a run at an exact update count within those epochs. For a capped run, use `learning_rate_schedule_unit: steps` and set `learning_rate_warmup_steps` explicitly. ZeRO checkpoints are saved at `training.checkpoint_every`; rerunning the same command resumes from the latest complete checkpoint.
-
-For joint second-stage pretraining, set `output.initialize_from` to the completed NTP weights for the **same model size and positional encoding**. Its MTS, ranking, and value-unit caches must match the selected sequence data. Pass the second-stage configuration to the same module.
+At the end of each epoch the trainer evaluates held-out token and time losses. Set `data.ranking_validation_cache` and `data.value_unit_validation_cache` to include independent auxiliary validation sets in checkpoint selection. The `checkpoints/latest` and `checkpoints/best` selectors refer to the latest epoch and the lowest validation loss. Use `--resume` to continue from the latest completed epoch. For supervised post-training, set `pretrained_checkpoint` to the best selector or to an existing checkpoint file.
 
 Run supervised post-training with its prepared histories, then evaluate a checkpoint on a downstream cache.
 

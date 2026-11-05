@@ -11,44 +11,44 @@ import csv
 import fcntl
 import json
 import math
+import os
 import shutil
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
-from pathlib import Path
 
 import pandas as pd
 import pyarrow.parquet as pq
 import torch
 from tqdm import tqdm
 
-from ehr_state.utils import sha256_file
+from ehr_state.utils import file_signature, read_text, write_text
 
 AGE_CODE = "LOINC/30525-0"
 
 
-def atomic_json(path: Path, value) -> None:
-    temp = path.with_suffix(path.suffix + ".tmp")
-    temp.write_text(json.dumps(value, indent=2) + "\n")
+def atomic_json(path: str, value) -> None:
+    temp = os.fspath(path) + ".tmp"
+    write_text(temp, json.dumps(value, indent=2) + "\n")
     publish(temp, path)
 
 
-def publish(temp: Path, path: Path) -> None:
+def publish(temp: str, path: str) -> None:
     """Publish on local filesystems and SFS mounts that reject rename(2)."""
     try:
-        temp.replace(path)
+        os.replace(temp, path)
     except PermissionError:
         shutil.copyfile(temp, path)
-        temp.unlink()
+        os.unlink(temp)
 
 
 def inspect_shard(job):
     filename, rows, age_ids, part_path = job
-    part_path = Path(part_path)
-    stat = Path(filename).stat()
+    part_path = os.fspath(part_path)
+    stat = os.stat(filename)
     signature = [stat.st_size, stat.st_mtime_ns]
-    if part_path.exists():
-        result = json.loads(part_path.read_text())
+    if os.path.exists(part_path):
+        result = json.loads(read_text(part_path))
         if result["signature"] != signature:
             raise ValueError(f"Source shard changed: {filename}")
         return result["segments"]
@@ -119,42 +119,42 @@ def eicu_hospital_groups(records, audit):
 
 
 def prepare(args):
-    source = args.source_adapter.resolve()
-    layer2 = source.parent / "layer2"
-    output = args.output_dir.resolve()
+    source = os.path.realpath(args.source_adapter)
+    layer2 = os.path.join((os.path.dirname(source) or "."), "layer2")
+    output = os.path.realpath(args.output_dir)
     if output == source:
         raise ValueError("Longitudinal output must differ from source adapter")
-    output.mkdir(parents=True, exist_ok=True)
-    with (output / ".prepare.lock").open("a") as lock:
+    os.makedirs(output, exist_ok=True)
+    with open(os.path.join(output, ".prepare.lock"), "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _prepare_locked(source, layer2, output, args)
 
 
 def _prepare_locked(source, layer2, output, args):
-    completion = json.loads((source / "complete.json").read_text())
+    completion = json.loads(read_text(os.path.join(source, "complete.json")))
     if completion["format"] != "ehr_state.sharded_ntp.v1":
         raise ValueError("Expected original sharded NTP adapter")
-    inputs = [source / "adapter.pt", source / "sequence_index.csv", layer2 / "complete.json", args.eicu_patients.resolve(), Path(__file__)]
+    inputs = [os.path.join(source, "adapter.pt"), os.path.join(source, "sequence_index.csv"), os.path.join(layer2, "complete.json"), os.path.realpath(args.eicu_patients), __file__]
     manifest = {
-        "sources": {str(p): sha256_file(p) for p in inputs},
+        "sources": {str(p): file_signature(p) for p in inputs},
         "source_adapter": str(source),
         "time_policy": "MIMIC patient histories with anchor age/year; eICU independent hospital admissions with a shared admission-age anchor and hospital-relative offsets",
     }
-    manifest_path = output / "manifest.json"
-    if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
+    manifest_path = os.path.join(output, "manifest.json")
+    if os.path.exists(manifest_path) and json.loads(read_text(manifest_path)) != manifest:
         raise ValueError("Inputs changed; use a new output directory")
     atomic_json(manifest_path, manifest)
-    original = pd.read_csv(source / "sequence_index.csv", dtype=str, keep_default_na=False)
+    original = pd.read_csv(os.path.join(source, "sequence_index.csv"), dtype=str, keep_default_na=False)
     if original.empty or (original["row_count"].astype(int) < 1).any():
         raise ValueError("Invalid source sequence index")
-    dictionary = pd.read_csv(layer2 / "token_dictionary.csv", dtype=str, keep_default_na=False)
+    dictionary = pd.read_csv(os.path.join(layer2, "token_dictionary.csv"), dtype=str, keep_default_na=False)
     age_ids = set(dictionary.loc[dictionary.code.eq(AGE_CODE), "id"].astype(int))
     if not age_ids:
         raise ValueError("MIMIC age code missing from NTP vocabulary")
-    parts = output / "parts"
-    parts.mkdir(exist_ok=True)
+    parts = os.path.join(output, "parts")
+    os.makedirs(parts, exist_ok=True)
     jobs = [
-        (str(layer2 / name), records.to_dict("records"), age_ids, str(parts / (Path(name).name + ".json")))
+        (str(os.path.join(layer2, name)), records.to_dict("records"), age_ids, str(os.path.join(parts, os.path.basename(name) + ".json")))
         for name, records in original.groupby("file", sort=True)
     ]
     segments = []
@@ -239,26 +239,26 @@ def _prepare_locked(source, layer2, output, args):
             if len(group) > 1:
                 audit[f"multi_segment_sequences:{dataset}"] += 1
     for name, rows in (("segments.csv", segment_rows), ("sequence_index.csv", index_rows)):
-        target = output / name
-        temp = target.with_suffix(".tmp")
-        with temp.open("w", newline="") as handle:
+        target = os.path.join(output, name)
+        temp = (os.path.splitext(target)[0] + ".tmp")
+        with open(temp, "w", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)
         publish(temp, target)
-    payload = torch.load(source / "adapter.pt", map_location="cpu", weights_only=False)
+    payload = torch.load(os.path.join(source, "adapter.pt"), map_location="cpu", weights_only=False)
     granularity = {"mimic_iv": "patient", "eicu": "hospital_admission"}
     payload["metadata"] = dict(payload["metadata"], time_unit="days", time_origin="demographic_birth_estimate",
                                sequence_granularity="mixed", sequence_granularity_by_dataset=granularity)
-    target = output / "adapter.pt"
-    torch.save(payload, target.with_suffix(".tmp"))
-    publish(target.with_suffix(".tmp"), target)
-    atomic_json(output / "complete.json", {
+    target = os.path.join(output, "adapter.pt")
+    torch.save(payload, (os.path.splitext(target)[0] + ".tmp"))
+    publish((os.path.splitext(target)[0] + ".tmp"), target)
+    atomic_json(os.path.join(output, "complete.json"), {
         "format": "ehr_state.sharded_ntp.v1",
         "sequence_granularity": "mixed",
         "sequence_granularity_by_dataset": granularity,
         "time_unit": "days",
-        "sha256": {name: sha256_file(output / name) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")},
+        "signature": {name: file_signature(os.path.join(output, name)) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")},
         "audit": dict(audit),
     })
     print(json.dumps(dict(audit), indent=2), flush=True)
@@ -266,9 +266,9 @@ def _prepare_locked(source, layer2, output, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source-adapter", type=Path, required=True)
-    parser.add_argument("--eicu-patients", type=Path, required=True)
-    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--source-adapter", required=True)
+    parser.add_argument("--eicu-patients", required=True)
+    parser.add_argument("--output-dir", required=True)
     parser.add_argument("--workers", type=int, default=16)
     args = parser.parse_args()
     if args.workers < 1:

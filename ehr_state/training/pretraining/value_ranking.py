@@ -6,7 +6,7 @@ import random
 import torch
 from torch.utils.data import Dataset
 
-from ehr_state.datasets.pretraining.ntp import SEQUENCE_FIELDS
+from ehr_state.datasets.mimic_iv.dataset import SEQUENCE_FIELDS
 
 
 class ContinuousRankingDataset(Dataset):
