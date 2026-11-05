@@ -32,8 +32,10 @@ For joint second-stage pretraining, set `output.initialize_from` to the complete
 For downstream tasks, provide separate configurations for fine-tuning and evaluation.
 
 ```bash
-GPU_IDS=0 bash scripts/finetune.sh /path/to/finetune.yaml
-GPU_IDS=0 bash scripts/evaluate.sh /path/to/evaluate.yaml
+deepspeed --include localhost:0 --no_local_rank --module ehr_state.training.finetune \
+  --config /path/to/finetune.yaml
+deepspeed --include localhost:0 --no_local_rank --module ehr_state.training.evaluate \
+  --config /path/to/evaluate.yaml
 ```
 
 Preprocessing entry points live under `ehr_state.preprocessing`; run a module with `--help` for its input and output arguments. The packaged eICU CCS/GEM mapping tables live under `ehr_state/resources/eicu/`.

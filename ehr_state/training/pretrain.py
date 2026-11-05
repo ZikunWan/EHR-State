@@ -1,3 +1,4 @@
+# ruff: noqa: E402
 from __future__ import annotations
 
 import argparse
@@ -9,10 +10,36 @@ import time
 from collections.abc import Sequence
 from pathlib import Path
 
+import yaml
+
+
+def _setup_cli_wandb() -> None:
+    """Start the W&B service on rank zero before importing the CUDA stack."""
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--config", type=Path)
+    args, _ = parser.parse_known_args()
+    if args.config is None:
+        return
+
+    config = yaml.safe_load(args.config.expanduser().read_text(encoding="utf-8")) or {}
+    tracking = config.get("wandb", {})
+    if tracking.get("mode"):
+        os.environ["WANDB_MODE"] = str(tracking["mode"])
+    project = tracking.get("project") or os.environ.get("WANDB_PROJECT")
+    if int(os.environ.get("RANK", "0")) == 0 and tracking.get("enabled", bool(project)):
+        import wandb
+
+        wandb.setup()
+
+
+# Imported callers can use the training functions without starting a W&B service.
+if __name__ == "__main__":
+    _setup_cli_wandb()
+
+
 import numpy as np
 import torch
 import torch.distributed as dist
-import yaml
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
@@ -33,8 +60,8 @@ from ehr_state.datasets.token_budget import (
 )
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.pretraining_model import EHRStateForPretraining
-from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
 from ehr_state.training.generative import GenerativeCollator, GenerativeDataset
+from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
 from ehr_state.training.mts import (
     MTSDataset,
     TaskBalancedBatchSampler,
