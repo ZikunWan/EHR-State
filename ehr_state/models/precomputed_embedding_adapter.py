@@ -1,10 +1,50 @@
 from __future__ import annotations
 
+import numpy as np
 import torch
 import torch.nn as nn
 
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.ehr_encoder.model import EHREncoder
+
+
+def union_components(
+    source: dict,
+    target: dict,
+    target_matrix: torch.Tensor,
+    source_matrix: torch.Tensor,
+) -> tuple[np.ndarray, torch.Tensor, int]:
+    """Keep every pretrained ID/PLR lookup intact; append unseen frozen texts."""
+    vocab = dict(source["component_vocab"])
+    mapping = np.zeros(int(target["component_vocab_size"]), dtype=np.int64)
+    mapping[1] = 1
+    additions = []
+    for text, index in target["component_vocab"].items():
+        index = int(index)
+        if index in (0, 1):
+            continue
+        if text not in vocab:
+            vocab[text] = len(source_matrix) + len(additions)
+            additions.append(target_matrix[index])
+        mapping[index] = int(vocab[text])
+    matrix = source_matrix.float()
+    if additions:
+        matrix = torch.cat([matrix, torch.stack(additions).float()])
+    return mapping, matrix, len(additions)
+
+
+def supervised_component_metadata(source: dict, native: dict, matrix_rows: int) -> dict:
+    """Replay the SFT union so its appended text IDs remain stable at transfer."""
+    result = dict(source, component_vocab=dict(source["component_vocab"]))
+    next_id = int(source["component_vocab_size"])
+    for text, index in native["component_vocab"].items():
+        if int(index) not in (0, 1) and text not in result["component_vocab"]:
+            result["component_vocab"][text] = next_id
+            next_id += 1
+    if next_id != matrix_rows:
+        raise ValueError("SFT component vocabulary does not match the checkpoint")
+    result["component_vocab_size"] = next_id
+    return result
 
 
 class PrecomputedEmbeddingAdapter(EHREncoder):
@@ -67,4 +107,4 @@ class PrecomputedEmbeddingAdapter(EHREncoder):
         return hidden[torch.arange(hidden.size(0), device=hidden.device), last]
 
 
-__all__ = ["PrecomputedEmbeddingAdapter"]
+__all__ = ["PrecomputedEmbeddingAdapter", "supervised_component_metadata", "union_components"]

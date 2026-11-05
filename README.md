@@ -25,19 +25,19 @@ deepspeed --no_local_rank --module ehr_state.training.pretraining \
   --config /path/to/pretraining.yaml --model-config /path/to/model.yaml
 ```
 
-At the end of each epoch the trainer evaluates held-out token and time losses. Set `data.ranking_validation_cache` and `data.value_unit_validation_cache` to include independent auxiliary validation sets in checkpoint selection. The `checkpoints/latest` and `checkpoints/best` selectors refer to the latest epoch and the lowest validation loss. Use `--resume` to continue from the latest completed epoch. For supervised post-training, set `pretrained_checkpoint` to the best selector or to an existing checkpoint file.
+At the end of each epoch the trainer evaluates held-out token and time losses. Set `data.ranking_validation_cache` and `data.value_unit_validation_cache` to include independent auxiliary validation sets in checkpoint selection. The `checkpoints/latest` and `checkpoints/best` selectors refer to the latest epoch and the lowest validation loss. Each retained epoch directory also contains `generation_heads.safetensors` with the next-token and time heads. Use `--resume` to continue from the latest completed epoch. For supervised post-training, set `pretrained_checkpoint` to the best selector or to an existing checkpoint file.
 
 Run supervised post-training with its prepared histories, then evaluate a checkpoint on a downstream cache.
 
 ```bash
-torchrun --nproc-per-node=4 --module ehr_state.training.post_training train \
+torchrun --nproc-per-node=4 --module ehr_state.training.post_training \
   --config /path/to/post_training.json
-python -m ehr_state.training.post_training evaluate \
+python -m ehr_state.evaluation.frozen evaluate \
   --root /path/to/project --weights /path/to/run --checkpoint /path/to/checkpoint_best.pt \
   --dataset ehrshot --output /path/to/results --model-name EHR-State
 ```
 
-Use `python -m ehr_state.training.post_training --help` for validation and shard merging. For PDS, pass the trial-specific SAE cache directory to `evaluate`.
+Use `python -m ehr_state.evaluation.post_training_validation --help` to prepare or score the fixed validation cohort. Use `python -m ehr_state.evaluation.frozen merge-labs --help` to merge frozen lab evaluation shards. For PDS, pass the trial-specific SAE cache directory to `evaluate`.
 
 Preprocessing entry points live under `ehr_state.preprocessing`; run a module with `--help` for its input and output arguments. The packaged eICU CCS/GEM mapping tables live under `ehr_state/resources/eicu/`.
 

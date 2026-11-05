@@ -10,6 +10,7 @@ import os
 import random
 import shutil
 from collections.abc import Sequence
+from contextlib import nullcontext
 
 import numpy as np
 import torch
@@ -32,7 +33,11 @@ from ehr_state.training.pretraining.value_ranking import (
 )
 from ehr_state.training.pretraining.value_unit import ValueUnitDataset, collate_value_unit
 from ehr_state.utils import glob_paths, read_text, write_text
-from ehr_state.utils.checkpoint import load_checkpoint_weights, resolved_model_config
+from ehr_state.utils.checkpoint import (
+    load_checkpoint_weights,
+    resolved_model_config,
+    save_model_safetensors,
+)
 from ehr_state.utils.token_budget import BatchPlan, PackedWindowBatchSampler, PlannedDataset
 
 logger = logging.getLogger(__name__)
@@ -538,6 +543,18 @@ def run(config: dict, *, resume: bool) -> None:
                 dict(state, model=model.state_dict(), optimizer=optimizer.state_dict()),
                 os.path.join(target, "model.pt"),
             )
+        # All ZeRO-3 ranks gather the two generation heads before rank 0 writes them.
+        gather_heads = (
+            deepspeed.zero.GatheredParameters(model.ntp.parameters(), modifier_rank=0)
+            if engine is not None and engine.zero_optimization_partition_weights()
+            else nullcontext()
+        )
+        with gather_heads:
+            if rank == 0:
+                save_model_safetensors(
+                    model.ntp.state_dict(prefix="ntp."),
+                    os.path.join(target, "generation_heads.safetensors"),
+                )
         if rank == 0:
             write_text(os.path.join(checkpoints, "latest"), tag + "\n")
             write_text(os.path.join(checkpoints, "best"), best_tag + "\n")
