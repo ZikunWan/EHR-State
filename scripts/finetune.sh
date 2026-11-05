@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-config_path="${1:-configs/finetune.yaml}"
-shift || true
+config_path="${1:?Usage: bash scripts/finetune.sh CONFIG_PATH [ARGS...]}"
+shift
 gpu_ids="${GPU_IDS:-0}"
 
 exec "${DEEPSPEED_BIN:-deepspeed}" \

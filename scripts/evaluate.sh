@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-config_path="${1:-configs/evaluate.yaml}"
-shift || true
+config_path="${1:?Usage: bash scripts/evaluate.sh CONFIG_PATH [ARGS...]}"
+shift
 gpu_ids="${GPU_IDS:-0}"
 
 exec "${DEEPSPEED_BIN:-deepspeed}" \
