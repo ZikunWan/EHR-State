@@ -1,8 +1,8 @@
 """Frozen paired unit controls and event attribution; never updates parameters."""
 import argparse
-from collections import Counter, defaultdict
 import json
 import math
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -10,11 +10,16 @@ import torch
 import torch.nn.functional as F
 
 from ehr_state.preprocessing.pretraining.prepare_auxiliary_caches import _parse_unit, _unit_registry
-from ehr_state.training.direct_cosine import digest, exact_history, frozen_bundle, stratified_indices, supervised_component_metadata
+from ehr_state.training.direct_cosine import (
+    digest,
+    exact_history,
+    frozen_bundle,
+    stratified_indices,
+    supervised_component_metadata,
+)
 from ehr_state.training.frozen_evaluate import classification_metrics, history_key, pooled_states
-from ehr_state.training.supervised import collate
 from ehr_state.training.ntp import collate_sequences
-
+from ehr_state.training.supervised import collate
 
 ACTIVITY_CODES = {"LOINC/1742-6", "LOINC/1920-8", "LOINC/2324-2", "LOINC/6768-6"}
 ACTIVITY_UNITS = {"U/L", "IU/L", "Units/L"}
@@ -465,7 +470,7 @@ def run_attribution(args):
 def run_probes(args):
     """Split equivalent-input effects into unit-text and value-block interventions."""
     cache, model, mapping, rules, protos, protocol = prepare(args)
-    columns, specs = cache["test"]["columns"], cache["metadata"]["task_specs"]
+    columns = cache["test"]["columns"]
     folder = args.output.parent
     cases = []
     for shard in [0, 1]:

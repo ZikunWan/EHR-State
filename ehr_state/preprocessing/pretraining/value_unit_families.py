@@ -2,26 +2,22 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
 import csv
-import hashlib
-from itertools import combinations
 import json
 import math
-import re
 import random
+import re
+from collections import Counter, defaultdict
+from itertools import combinations
 from pathlib import Path
 
 import torch
 
+from ehr_state.utils import sha256_file as digest
+
 FLOW = {'Flowsheet - laboratory', 'Flowsheet - vital signs',
         'Flowsheet - weight, height, and head circumference'}
 MASS_MOLAR = 'Mass-Molar conversion'
-
-
-def digest(path):
-    with Path(path).open('rb') as handle:
-        return hashlib.file_digest(handle, 'sha256').hexdigest()
 
 
 def read_csv(path):
@@ -289,7 +285,7 @@ def continuous_items(payload, bins, *, items_per_family=128, seed=42):
 
 
 def build_cache(sequence_dir,output,loinc_root, *, items_per_family=128, seed=42):
-    from ehr_state.datasets.longitudinal_timeline import LongitudinalTimelineSequences
+    from ehr_state.datasets.dataset import LongitudinalTimelineSequences
 
     sequence_dir,output,loinc_root = map(Path,(sequence_dir,output,loinc_root))
     adapter = torch.load(sequence_dir/'adapter.pt',map_location='cpu',weights_only=False,mmap=True)

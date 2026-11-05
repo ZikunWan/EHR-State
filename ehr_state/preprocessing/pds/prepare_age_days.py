@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 from collections import Counter
 from datetime import datetime
@@ -13,6 +12,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from ehr_state.utils import sha256_file as digest
 
 SCHEMA = pa.schema([
     ("trial_id", pa.string()), ("patient_id", pa.string()), ("split", pa.string()),
@@ -21,14 +21,6 @@ SCHEMA = pa.schema([
     ("item", pa.string()), ("code", pa.string()), ("description", pa.string()),
     ("value", pa.string()), ("unit", pa.string()), ("category", pa.string()),
 ])
-
-
-def digest(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for block in iter(lambda: f.read(1024 * 1024), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def rows_with_times(path: Path):

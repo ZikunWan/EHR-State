@@ -12,7 +12,7 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences
+from ehr_state.datasets.dataset import ShardedTimelineSequences
 from ehr_state.training.value_ranking import ContinuousRankingDataset
 
 CCS_LABELS = [

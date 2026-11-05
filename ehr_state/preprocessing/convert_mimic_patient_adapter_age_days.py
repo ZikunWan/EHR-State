@@ -9,7 +9,7 @@ from pathlib import Path
 
 import torch
 
-from ehr_state.datasets.sharded_timeline import file_digest
+from ehr_state.utils import sha256_file
 
 
 def main():
@@ -42,8 +42,8 @@ def main():
         "time_unit": "days",
         "time_origin": "mimic_anchor_age",
         "source": str(source),
-        "sha256": {name: file_digest(output / name) for name in ("adapter.pt", "sequence_index.csv")},
-        "tasks_sha256": file_digest(args.output_tasks),
+        "sha256": {name: sha256_file(output / name) for name in ("adapter.pt", "sequence_index.csv")},
+        "tasks_sha256": sha256_file(args.output_tasks),
     }, indent=2) + "\n")
 
 

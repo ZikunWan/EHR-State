@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import shutil
 import csv
 import json
 import logging
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -18,8 +18,6 @@ logger = logging.getLogger(__name__)
 
 
 def _read_json(path: Path) -> list[dict[str, Any]]:
-    if not path.is_file():
-        raise FileNotFoundError(f"Sample info file not found: {path}")
     with path.open(encoding="utf-8") as input_file:
         records = json.load(input_file)
     if not isinstance(records, list) or not all(isinstance(record, dict) for record in records):
@@ -179,8 +177,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    if not args.cohorts_path.is_file():
-        raise FileNotFoundError(f"Cohort file not found: {args.cohorts_path}")
     cohort_frame = pd.read_csv(args.cohorts_path, low_memory=False)
     required_columns = {
         "patientunitstayid",

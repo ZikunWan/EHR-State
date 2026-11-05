@@ -7,9 +7,9 @@ from copy import deepcopy
 import numpy as np
 import pandas as pd
 import torch
-from torch.utils.data import Dataset
 from tqdm import tqdm
 
+from ehr_state.datasets.dataset import SourceDataset
 from ehr_state.datasets.renji.task_info import get_task_info
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
@@ -28,7 +28,7 @@ def _rank0_print(*args, **kwargs):
         print(*args, **kwargs)
 
 
-class RenjiDataset(Dataset):
+class RenjiDataset(SourceDataset):
     """
     Renji Pediatric Liver Transplant Dataset.
 

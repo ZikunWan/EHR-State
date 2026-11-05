@@ -244,9 +244,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise ValueError("Task windows must be non-negative")
     if args.chunk_size < 1:
         raise ValueError("--chunk-size must be positive")
-    if not args.cohorts_path.is_file():
-        raise FileNotFoundError(f"Cohort file not found: {args.cohorts_path}")
-
     cohorts = pd.read_csv(args.cohorts_path, low_memory=False)
     labels = generate_task_labels(
         cohorts,

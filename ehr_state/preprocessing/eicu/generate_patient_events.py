@@ -182,8 +182,6 @@ def _infusion_rate_unit(description: str) -> str:
 
 def _load_catalog(path: Path) -> CatalogIndex:
     """Index one code per description/unit; reject conflicting catalog rows."""
-    if not path.is_file():
-        raise FileNotFoundError(f"eICU catalog not found: {path}")
     frame = pd.read_csv(path, dtype=str, keep_default_na=False)
     required_columns = {"domain", "code", "raw_description", "unit"}
     missing_columns = sorted(required_columns - set(frame.columns))

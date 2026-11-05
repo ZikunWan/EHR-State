@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ehr_state.datasets.sharded_timeline import file_digest
+from ehr_state.utils import sha256_file
 
 
 def main():
@@ -55,8 +55,8 @@ def main():
     (output.parent / "complete.json").write_text(json.dumps({
         "format": "ehrshot_age_days.v1",
         "source": str(source),
-        "source_sha256": file_digest(source),
-        "cache_sha256": file_digest(output),
+        "source_sha256": sha256_file(source),
+        "cache_sha256": sha256_file(output),
         "sequences": len(payload["sequences"]),
     }, indent=2) + "\n")
 

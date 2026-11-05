@@ -18,13 +18,13 @@ import torch.distributed as dist
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from ehr_state.datasets.sharded_timeline import file_digest
 from ehr_state.datasets.token_budget import BatchPlan, TokenBudgetSampler
-from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
-from ehr_state.training.generative import evaluate_generative
-from ehr_state.training.ntp_schedule import TargetCosineScheduler
 from ehr_state.training.finite_auxiliary import finite_batch_due
+from ehr_state.training.generative import evaluate_generative
+from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
+from ehr_state.training.ntp_schedule import TargetCosineScheduler
 from ehr_state.training.pretrain_config import deepspeed_config, resume_signature
+from ehr_state.utils import sha256_file
 from ehr_state.utils.checkpoint import restore_deepspeed_buffers, save_model_safetensors
 
 logger = logging.getLogger(__name__)
@@ -664,7 +664,7 @@ def run_zero_ntp(
     initialization = config.get("output", {}).get("initialize_from")
     data_identity = dict(data_identity)
     if config.get("data", {}).get("generative_cache"):
-        data_identity["generative_cache"] = file_digest(
+        data_identity["generative_cache"] = sha256_file(
             Path(config["data"]["generative_cache"]) / "complete.json"
         )
     initialization_info = None
@@ -710,7 +710,7 @@ def run_zero_ntp(
     for name, path_key in (("value_ranking", "ranking_cache"), ("value_unit", "value_unit_cache")):
         if auxiliary_loaders and name in auxiliary_loaders:
             path = Path(config["data"][path_key])
-            data_identity[path_key] = file_digest(path)
+            data_identity[path_key] = sha256_file(path)
     if not dist.is_initialized():
         # Avoid implicit MPI discovery for a single-GPU invocation.
         for name, value in dict(

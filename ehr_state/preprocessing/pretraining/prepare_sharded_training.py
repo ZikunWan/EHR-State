@@ -17,8 +17,8 @@ import pyarrow.parquet as pq
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.sharded_timeline import file_digest
 from ehr_state.preprocessing.build_sequence_cache import OMOP_CLINICAL_TYPE_VOCAB
+from ehr_state.utils import sha256_file
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ def _component_payload(layer2: Path, catalog: Path, embeddings_path: Path) -> di
         "embedding_matrix": matrix,
         "event_components": lookup,
         "layer2_dir": str(layer2.resolve()),
-        "dictionary_sha256": file_digest(layer2 / "token_dictionary.csv"),
+        "dictionary_sha256": sha256_file(layer2 / "token_dictionary.csv"),
     }
 
 
@@ -144,16 +144,14 @@ def _prepare_locked(args: argparse.Namespace) -> None:
     layer2, output = args.layer2_dir.resolve(), args.output_dir.resolve()
     if args.workers < 1:
         raise ValueError("--workers must be positive")
-    if not (layer2 / "complete.json").is_file():
-        raise ValueError("--layer2-dir must contain a completed layer-2 cache")
+    completion = json.loads((layer2 / "complete.json").read_text())
     vocabulary = json.loads((layer2 / "vocab_complete.json").read_text())
     for filename, key in (
         ("token_dictionary.csv", "dictionary_sha256"),
         ("numeric_bins.json", "bins_sha256"),
     ):
-        if file_digest(layer2 / filename) != vocabulary[key]:
+        if sha256_file(layer2 / filename) != vocabulary[key]:
             raise ValueError(f"Layer-2 checksum mismatch: {filename}")
-    output.mkdir(parents=True, exist_ok=True)
     (output / "parts").mkdir(exist_ok=True)
     sources = [
         layer2 / "complete.json",
@@ -166,7 +164,7 @@ def _prepare_locked(args: argparse.Namespace) -> None:
         Path(__file__),
     ]
     manifest = {
-        "sources": {str(path): file_digest(path) for path in sources},
+        "sources": {str(path): sha256_file(path) for path in sources},
         "config": {
             key: str(value) if isinstance(value, Path) else value
             for key, value in vars(args).items()
@@ -176,14 +174,13 @@ def _prepare_locked(args: argparse.Namespace) -> None:
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
         raise ValueError("Adapter inputs/configuration changed; use a new --output-dir")
     _write_json(manifest_path, manifest)
-    fingerprint = file_digest(manifest_path)
+    fingerprint = sha256_file(manifest_path)
     grouped = defaultdict(list)
     with (layer2 / "sequence_index.csv").open(newline="") as handle:
         for row in csv.DictReader(handle):
             if not (layer2 / row["file"]).resolve().is_relative_to(layer2):
                 raise ValueError("Sequence shard paths must stay within layer2")
             grouped[row["file"]].append(row)
-    completion = json.loads((layer2 / "complete.json").read_text())
     if completion["fingerprint"] != vocabulary["fingerprint"]:
         raise ValueError("Layer-2 events and vocabulary have different fingerprints")
     if sum(map(len, grouped.values())) != completion["sequences"]:
@@ -231,7 +228,7 @@ def _prepare_locked(args: argparse.Namespace) -> None:
             "format": "ehr_state.sharded_ntp.v1",
             "fingerprint": fingerprint,
             "sha256": {
-                name: file_digest(output / name) for name in ("adapter.pt", "sequence_index.csv")
+                name: sha256_file(output / name) for name in ("adapter.pt", "sequence_index.csv")
             },
             "event_vocab_size": payload["metadata"]["event_vocab_size"],
             "component_vocab_size": payload["metadata"]["component_vocab_size"],

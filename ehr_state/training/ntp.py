@@ -2,24 +2,88 @@ from __future__ import annotations
 
 import hashlib
 import random
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence, Sized
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset, Subset
+from torch.utils.data import Dataset, Sampler, Subset
 
-from ehr_state.datasets.sharded_timeline import ShardedTargetIndex, ShardedTimelineSequences
+from ehr_state.datasets.dataset import SEQUENCE_FIELDS as SEQUENCE_FIELDS
+from ehr_state.datasets.dataset import ShardedTimelineSequences
 
-SEQUENCE_FIELDS = (
-    "event_ids",
-    "item_ids",
-    "unit_ids",
-    "value_text_ids",
-    "times",
-    "numeric_values",
-    "numeric_mask",
-    "type_ids",
-)
+
+class ShardedTargetIndex:
+    """Resolve (sequence, time_start, time_end, target) rows in constant memory per target."""
+
+    def __init__(self, sequences: ShardedTimelineSequences) -> None:
+        self.sequences = sequences
+        self.counts = (
+            sequences.index["row_count"].to_numpy() - sequences.index["initial_count"].to_numpy()
+        )
+        self.ends = self.counts.cumsum(dtype=np.int64)
+        self.last_index = -1
+        self.last_sample: dict = {}
+
+    def __len__(self) -> int:
+        return int(self.ends[-1])
+
+    def __getitem__(self, index: int) -> tuple[int, int, int, int]:
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        sequence = int(np.searchsorted(self.ends, index, side="right"))
+        previous = int(self.ends[sequence - 1]) if sequence else 0
+        target = index - previous + int(self.sequences.index.iloc[sequence]["initial_count"])
+        if self.last_index != sequence:
+            self.last_sample = self.sequences[sequence]
+            self.last_index = sequence
+        times = self.last_sample["times"]
+        start = int(np.searchsorted(times, times[target], side="left"))
+        end = int(np.searchsorted(times, times[target], side="right"))
+        return sequence, start, end, target
+
+
+class BlockShuffleSampler(Sampler[int]):
+    """Shuffle bounded target blocks and their contents, partitioned across ranks.
+
+    This deliberately uses block-local shuffling rather than a global randperm
+    of hundreds of millions of targets. Every retained target occurs once per
+    epoch, and ranks are disjoint. At most world_size-1 targets are dropped.
+    """
+
+    def __init__(
+        self,
+        dataset: Sized,
+        *,
+        seed: int,
+        rank: int = 0,
+        world_size: int = 1,
+        block_size: int = 4096,
+    ) -> None:
+        if not 0 <= rank < world_size or block_size < 1:
+            raise ValueError("Invalid rank/world_size or block_size")
+        self.size = len(dataset)
+        self.seed, self.rank, self.world_size = seed, rank, world_size
+        self.block_size, self.epoch = block_size, 0
+
+    def __len__(self) -> int:
+        return self.size // self.world_size
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __iter__(self) -> Iterator[int]:
+        rng = np.random.default_rng(self.seed + self.epoch)
+        block_count = (self.size + self.block_size - 1) // self.block_size
+        position, retained = 0, len(self) * self.world_size
+        for block in rng.permutation(block_count):
+            begin = int(block) * self.block_size
+            values = rng.permutation(min(self.block_size, self.size - begin)) + begin
+            offset = (self.rank - position) % self.world_size
+            for local in range(offset, min(len(values), retained - position), self.world_size):
+                yield int(values[local])
+            position += len(values)
+            if position >= retained:
+                break
 
 
 def build_target_index(

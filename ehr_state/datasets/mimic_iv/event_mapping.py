@@ -25,9 +25,6 @@ def safe_read(value: Any) -> Any:
 
 
 def _read_index_csv(path: Path, required_columns: tuple[str, ...]) -> pd.DataFrame:
-    if not path.is_file():
-        raise FileNotFoundError(f"Required MIMIC-IV index file not found: {path}")
-
     frame = pd.read_csv(path, dtype=str)
     missing_columns = sorted(set(required_columns) - set(frame.columns))
     if missing_columns:

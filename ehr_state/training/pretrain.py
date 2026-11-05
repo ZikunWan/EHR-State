@@ -27,6 +27,9 @@ def _setup_cli_wandb() -> None:
         os.environ["WANDB_MODE"] = str(tracking["mode"])
     project = tracking.get("project") or os.environ.get("WANDB_PROJECT")
     if int(os.environ.get("RANK", "0")) == 0 and tracking.get("enabled", bool(project)):
+        os.environ.pop("WANDB_SERVICE", None)
+        os.environ.pop("_WANDB_SERVICE", None)
+
         import wandb
 
         wandb.setup()
@@ -44,13 +47,7 @@ from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
-from ehr_state.datasets.indexed_timeline import IndexedTimelineWindows
-from ehr_state.datasets.longitudinal_timeline import LongitudinalTimelineSequences
-from ehr_state.datasets.sharded_timeline import (
-    BlockShuffleSampler,
-    ShardedTimelineSequences,
-    file_digest,
-)
+from ehr_state.datasets.dataset import IndexedTimelineWindows, open_sharded_sequences
 from ehr_state.datasets.token_budget import (
     FixedWindowBatchSampler,
     PackedWindowBatchSampler,
@@ -70,6 +67,7 @@ from ehr_state.training.mts import (
     collate_packed_mts,
 )
 from ehr_state.training.ntp import (
+    BlockShuffleSampler,
     CausalWindowDataset,
     NextTimePointDataset,
     NTPSubset,
@@ -84,19 +82,10 @@ from ehr_state.training.value_ranking import (
 )
 from ehr_state.training.value_unit import ValueUnitDataset, collate_value_unit
 from ehr_state.training.zero_ntp import run_zero_ntp
+from ehr_state.utils import sha256_file
 from ehr_state.utils.checkpoint import restore_deepspeed_buffers, save_model_safetensors
 
 logger = logging.getLogger(__name__)
-
-
-def open_sharded_sequences(directory, *, split):
-    complete = json.loads((Path(directory) / "complete.json").read_text())
-    sequence_type = (
-        LongitudinalTimelineSequences
-        if complete.get("sequence_granularity") in {"patient", "mixed"}
-        else ShardedTimelineSequences
-    )
-    return sequence_type(directory, split=split)
 
 
 PATH_KEYS = {
@@ -711,8 +700,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         identity = getattr(sequences, "cache_identity", None)
         if identity is None:
             identity = {
-                "sequence_cache": file_digest(Path(config["data"]["sequence_cache"])),
-                "component_embeddings": file_digest(
+                "sequence_cache": sha256_file(Path(config["data"]["sequence_cache"])),
+                "component_embeddings": sha256_file(
                     Path(config["data"]["component_embedding_cache"])
                 ),
             }

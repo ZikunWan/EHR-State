@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from ehr_state.datasets.sharded_timeline import file_digest
+from ehr_state.utils import sha256_file
 
 
 def parsed_age(value: str) -> float:
@@ -89,8 +89,8 @@ def main() -> None:
         "missing_age_stays": missing,
         "filled_from_same_patient": same_patient,
         "global_median_age": global_median,
-        "sha256": {name: file_digest(output / name) for name in ("adapter.pt", "sequence_index.csv", "age_anchors.csv")},
-        "tasks_sha256": file_digest(args.output_tasks),
+        "sha256": {name: sha256_file(output / name) for name in ("adapter.pt", "sequence_index.csv", "age_anchors.csv")},
+        "tasks_sha256": sha256_file(args.output_tasks),
     }, indent=2) + "\n")
 
 

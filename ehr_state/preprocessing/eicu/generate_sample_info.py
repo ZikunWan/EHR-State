@@ -218,10 +218,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
-    if not args.labeled_cohorts_path.is_file():
-        raise FileNotFoundError(f"Labeled cohort not found: {args.labeled_cohorts_path}")
-    if not args.patient_events_dir.is_dir():
-        raise FileNotFoundError(f"Patient event directory not found: {args.patient_events_dir}")
     labeled_cohorts = pd.read_csv(args.labeled_cohorts_path, low_memory=False)
     required_columns = {"patientunitstayid", "uniquepid"}
     missing_columns = sorted(required_columns - set(labeled_cohorts.columns))
@@ -229,8 +225,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise ValueError(f"Labeled cohort is missing required columns: {missing_columns}")
 
     stay_index_path = args.patient_events_dir / "stay_index.csv"
-    if not stay_index_path.is_file():
-        raise FileNotFoundError(f"ICU-stay Timeline index not found: {stay_index_path}")
     stay_index = pd.read_csv(stay_index_path, low_memory=False)
     index_columns = {"patientunitstayid", "uniquepid", "unitdischargeoffset", "row_count"}
     missing_columns = sorted(index_columns - set(stay_index.columns))

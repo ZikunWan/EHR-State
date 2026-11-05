@@ -296,8 +296,6 @@ def harvest_texts(
 
     for part_index in range(len(chunks)):
         part_path = parts_dir / f"part_{part_index:06d}.json"
-        if not part_path.is_file():
-            raise FileNotFoundError(f"Missing harvest checkpoint: {part_path}")
         payload = _load_harvest_part(part_path, part_index)
         descriptions.update(payload["descriptions"])
         text_values.update(payload["text_values"])
@@ -470,8 +468,6 @@ def encode_texts(
     text_dimension = 0
     for part_index, (start, end) in enumerate(ranges):
         part_path = parts_dir / f"part_{part_index:06d}.pt"
-        if not part_path.is_file():
-            raise FileNotFoundError(f"Missing embedding checkpoint: {part_path}")
         payload = _load_embedding_part(part_path, start, end)
         embeddings = payload["embeddings"]
         text_dimension = int(embeddings.shape[1])

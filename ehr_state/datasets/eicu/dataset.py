@@ -9,9 +9,9 @@ import warnings
 from collections import defaultdict
 
 import pandas as pd
-from torch.utils.data import Dataset
 from tqdm import tqdm
 
+from ehr_state.datasets.dataset import SourceDataset
 from ehr_state.datasets.eicu.task_info import get_task_info
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
@@ -53,7 +53,7 @@ def _compute_eicu_table_length_worker(payload):
     return idx, cache_key, table_length
 
 
-class EICUDataset(Dataset):
+class EICUDataset(SourceDataset):
     def __init__(
         self,
         root_dir=None,

@@ -111,9 +111,6 @@ def _is_before(first_time: Any, second_time: Any) -> bool:
 
 
 def _read_timeline(path: Path) -> list[TimelineBlock]:
-    if not path.is_file():
-        raise FileNotFoundError(f"Patient Timeline not found: {path}")
-
     frame = pd.read_parquet(path)
     required_columns = {"file_name", "starttime", "endtime", "hadm_id", "items"}
     missing_columns = sorted(required_columns - set(frame.columns))
@@ -555,8 +552,6 @@ def _load_patient_sources(config: GenerationConfig) -> list[PatientSource]:
         paths = sorted(config.timeline_dir.glob("*.parquet"))
         sources = [PatientSource(path.stem, path) for path in paths]
     else:
-        if not config.patient_ids_path.is_file():
-            raise FileNotFoundError(f"Patient ID file not found: {config.patient_ids_path}")
         frame = pd.read_csv(config.patient_ids_path, dtype={"subject_id": str})
         if "subject_id" not in frame.columns:
             raise ValueError(

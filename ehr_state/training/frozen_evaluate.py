@@ -9,9 +9,22 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import accuracy_score, average_precision_score, roc_auc_score
 
-from ehr_state.training.direct_cosine import digest, exact_history, frozen_bundle, stratified_indices
+from ehr_state.datasets.ehrshot.dataset import EHRSHOTDataset
+from ehr_state.datasets.eicu.dataset import EICUDataset
+from ehr_state.datasets.mimic_iv.dataset import MimicIVDataset
+from ehr_state.datasets.pds.dataset import PDSDataset
+from ehr_state.datasets.renji.dataset import RenjiDataset
+from ehr_state.training.direct_cosine import digest, frozen_bundle, stratified_indices
 from ehr_state.training.ntp import collate_sequences
 from ehr_state.training.supervised import collate
+
+DATASETS = {
+    "mimic_iv": MimicIVDataset,
+    "eicu": EICUDataset,
+    "ehrshot": EHRSHOTDataset,
+    "renji": RenjiDataset,
+    "pds": PDSDataset,
+}
 
 
 def history_key(columns, index):
@@ -91,9 +104,10 @@ def run(args):
     cache, semantic, model, mapping, checkpoint, appended = frozen_bundle(
         args.root, args.weights, args.dataset, args.max_events,
         checkpoint_override=args.checkpoint, cache_directory=getattr(args, "cache_directory", None))
-    if any(p.requires_grad for p in model.parameters()):
-        raise ValueError("Expected a fully frozen semantic model")
     split = getattr(args, "split", "test")
+    dataset = DATASETS[args.dataset].from_cache(
+        cache, split=split, max_events=args.max_events, component_mapping=mapping
+    )
     columns = cache[split]["columns"]
     labels = np.asarray(columns["label"], dtype=np.int64)
     specs = cache["metadata"]["task_specs"]
@@ -175,24 +189,17 @@ def run(args):
         int(columns["sequence_index"][representatives[h]]), history_key(columns, representatives[h])))
     for position, history_id in enumerate(order):
         index = representatives[history_id]
-        record = {key: values[index] for key, values in columns.items()}
-        sequence_id = int(record["sequence_index"])
+        sequence_id = int(columns["sequence_index"][index])
         if sequence_id < 0:
             skipped[history_id] = "No matching hospital admission in the fixed test split"
             continue
-        sequences = cache["sequences"]
-        if hasattr(sequences, "index") and not callable(sequences.index):
-            if str(sequences.index.iloc[sequence_id].split) != ("val" if split == "validation" else split):
-                raise ValueError("Evaluation history belongs to a different patient split")
         try:
-            sample = exact_history(sequences[sequence_id], record, args.max_events)
+            sample = dataset[index]
         except ValueError as error:
             if "Empty history" not in str(error):
                 raise
             skipped[history_id] = "Empty history before the permitted prediction boundary"
             continue
-        for key in ("item_ids", "unit_ids", "value_text_ids"):
-            sample[key] = mapping[np.asarray(sample[key], dtype=np.int64)]
         size = len(sample["event_ids"])
         if pending and (tokens + size > args.tokens_per_batch or len(pending) == 128):
             flush()
@@ -285,7 +292,7 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
-    parser.add_argument("--dataset", choices=["mimic_iv", "eicu", "ehrshot", "renji", "pds"], required=True)
+    parser.add_argument("--dataset", choices=list(DATASETS), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--model-name", required=True)
     parser.add_argument("--cache-directory", type=Path)

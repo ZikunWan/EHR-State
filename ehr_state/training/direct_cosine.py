@@ -2,69 +2,21 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 import torch
 import torch.nn.functional as F
-import pandas as pd
 from safetensors.torch import load_file
 from sklearn.metrics import accuracy_score, roc_auc_score
 
+from ehr_state.datasets.dataset import exact_history as exact_history
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
-from ehr_state.training.ntp import SEQUENCE_FIELDS, collate_sequences
-
-
-def digest(path):
-    value = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(4 * 1024 * 1024), b""):
-            value.update(chunk)
-    return value.hexdigest()
-
-
-def exact_history(sequence, record, max_events):
-    times = np.asarray(sequence["times"], dtype=float)
-    keep = np.isfinite(times) & (times >= 0)
-    if "cutoff_time_ns" in record and int(record["cutoff_time_ns"]) >= 0:
-        start = int(np.datetime64(sequence["start_time"], "ns").astype(np.int64))
-        hours = (int(record["cutoff_time_ns"]) - start) / 3_600_000_000_000
-        if "_cutoff_times_hours" in sequence:
-            keep &= np.asarray(sequence["_cutoff_times_hours"]) <= hours
-        else:
-            keep &= times <= float(sequence.get("time_origin_days", 0.0)) + hours / 24.0
-    elif "cutoff" in record:
-        keep &= np.arange(len(times)) < int(record["cutoff"])
-    elif "cutoff_age" in record:
-        keep &= times <= float(record["cutoff_age"])
-    else:
-        raise ValueError("No explicit prediction boundary")
-    if "input_idx_ranges" in record or "event_ranges" in record:
-        if "source_indices" not in sequence:
-            raise ValueError("Range-indexed inputs require the original source indices")
-        source = np.asarray(sequence["source_indices"], dtype=np.int64)
-        selected = source == -1
-        if "event_ranges" in record:
-            ranges = json.loads(str(record["event_ranges"]))
-        else:
-            ranges = []
-            for part in str(record["input_idx_ranges"]).split(";"):
-                if part.strip():
-                    pair = part.strip().split("-", 1)
-                    ranges.append((int(pair[0]), int(pair[-1])))
-        for left, right in ranges:
-            if left < 0 or right < left:
-                raise ValueError("Invalid source row range")
-            selected |= (source >= left) & (source <= right)
-        keep &= selected
-    positions = np.flatnonzero(keep)
-    if not len(positions):
-        raise ValueError("Empty history at the permitted prediction boundary")
-    positions = positions[-max_events:]
-    return {key: np.asarray(sequence[key])[positions] for key in SEQUENCE_FIELDS}
+from ehr_state.training.ntp import collate_sequences
+from ehr_state.utils import sha256_file as digest
 
 
 def stratified_indices(available, labels, limit, rng):
@@ -123,8 +75,10 @@ def frozen_bundle(root, weights, dataset, max_events, cache_directory=None, chec
     native = torch.load(root / "input/cache/ehr_bench/patient/adapter_age_days/adapter.pt",
                         map_location="cpu", weights_only=False)
     if dataset in ("mimic_iv", "eicu"):
-        from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences
-        from ehr_state.datasets.longitudinal_timeline import LongitudinalTimelineSequences
+        from ehr_state.datasets.dataset import (
+            LongitudinalTimelineSequences,
+            ShardedTimelineSequences,
+        )
         directory = Path(cache_directory) if cache_directory is not None else root / "input/cache" / ("ehr_bench" if dataset == "mimic_iv" else "genhpf")
         cache = torch.load(directory / ("downstream.pt" if cache_directory is not None else "downstream_age_days.pt"), map_location="cpu", weights_only=False)
         canonical = cache["metadata"].get("sequence_cache") == "v5_diagnoses"
@@ -207,8 +161,6 @@ def frozen_bundle(root, weights, dataset, max_events, cache_directory=None, chec
         model.state_projection = projection
     model.requires_grad_(False)
     model.eval()
-    if any(parameter.requires_grad for parameter in model.parameters()):
-        raise ValueError("Direct evaluation must have zero trainable parameters")
     device = torch.device("cuda:0")
     model.to(device)
     del state, matrix, target_matrix, expected, encoder_state

@@ -17,8 +17,7 @@ from sklearn.metrics import (
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences
-from ehr_state.datasets.meds_timeline import MedsTimelineSequences, open_downstream_sequences
+from ehr_state.datasets.dataset import ShardedTimelineSequences
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.objectives import (
     TASK_CANDIDATE_DIAGNOSIS,
@@ -28,8 +27,8 @@ from ehr_state.models.objectives import (
 )
 from ehr_state.models.predictor import EHRStateForPrediction
 from ehr_state.training.finetune import _data_loader, _move, _task_subset
-from ehr_state.training.mts import MTSDataset, build_candidate_bank, build_prototype_bank
 from ehr_state.training.metrics import concordance_index
+from ehr_state.training.mts import MTSDataset, build_candidate_bank, build_prototype_bank
 from ehr_state.training.pretrain import (
     _distributed_context,
     _required,
@@ -182,7 +181,7 @@ def run(config: dict, *, tqdm_position: int = 0) -> dict:
         sequence_split = None if cache.get("metadata", {}).get("global_sequence_index") else (
             "val" if split == "validation" else split
         )
-        sequences = open_downstream_sequences(
+        sequences = ShardedTimelineSequences(
             config["data"]["sequence_cache"], split=sequence_split
         )
     dataset = MTSDataset(
@@ -190,7 +189,7 @@ def run(config: dict, *, tqdm_position: int = 0) -> dict:
         int(config.get("data", {}).get("max_events", 4096)),
         sequences=sequences,
         training=False,
-        prepare_lengths=not isinstance(sequences, (ShardedTimelineSequences, MedsTimelineSequences)),
+        prepare_lengths=not isinstance(sequences, ShardedTimelineSequences),
         recent_fraction=float(config.get("data", {}).get("recent_fraction", 1.0)),
         seed=int(runtime.get("seed", 42)),
         time_unit=str(cache.get("metadata", {}).get("time_unit", "hours")),

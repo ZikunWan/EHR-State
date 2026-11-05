@@ -16,8 +16,7 @@ from torch.utils.data import DataLoader, Sampler
 from torch.utils.data.distributed import DistributedSampler
 from tqdm import tqdm
 
-from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences
-from ehr_state.datasets.meds_timeline import MedsTimelineSequences, open_downstream_sequences
+from ehr_state.datasets.dataset import ShardedTimelineSequences
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.predictor import EHRStateForPrediction
 from ehr_state.training.metrics import concordance_index
@@ -458,10 +457,10 @@ def run(config: dict, *, tqdm_position: int = 0) -> None:
     validation_sequences = sequences
     if sequences is None and data.get("sequence_cache"):
         global_sequence_index = bool(cache.get("metadata", {}).get("global_sequence_index"))
-        train_sequences = open_downstream_sequences(
+        train_sequences = ShardedTimelineSequences(
             data["sequence_cache"], split=None if global_sequence_index else "train"
         )
-        validation_sequences = open_downstream_sequences(
+        validation_sequences = ShardedTimelineSequences(
             data["sequence_cache"], split=None if global_sequence_index else "val"
         )
     train_records = cache["train"] if task_id is None else _task_subset(cache["train"], task_id)
@@ -474,7 +473,7 @@ def run(config: dict, *, tqdm_position: int = 0) -> None:
         train_records,
         max_events,
         sequences=train_sequences,
-        prepare_lengths=not isinstance(train_sequences, (ShardedTimelineSequences, MedsTimelineSequences)),
+        prepare_lengths=not isinstance(train_sequences, ShardedTimelineSequences),
         recent_fraction=float(data.get("recent_fraction", 1.0)),
         seed=data_seed,
         time_unit=str(cache.get("metadata", {}).get("time_unit", "hours")),
@@ -490,7 +489,7 @@ def run(config: dict, *, tqdm_position: int = 0) -> None:
         max_events,
         sequences=validation_sequences,
         training=False,
-        prepare_lengths=not isinstance(validation_sequences, (ShardedTimelineSequences, MedsTimelineSequences)),
+        prepare_lengths=not isinstance(validation_sequences, ShardedTimelineSequences),
         recent_fraction=float(data.get("recent_fraction", 1.0)),
         seed=data_seed,
         time_unit=str(cache.get("metadata", {}).get("time_unit", "hours")),

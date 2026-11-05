@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter
-import hashlib
 import json
-from pathlib import Path
 import shutil
+from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import torch
 
 from ehr_state.preprocessing.embed_semantics import encode_texts
+from ehr_state.utils import sha256_file as digest
 
 DAY_NS = 86_400_000_000_000
 METRICS = {
@@ -24,14 +24,6 @@ METRICS = {
     "Uric_Acid": ("尿酸", "uric acid"), "WBC": ("WBC", "white blood cell count"),
     "Tacrolimus_Conc": ("他克莫司浓度", "tacrolimus concentration"),
 }
-
-
-def digest(path):
-    value = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
-            value.update(chunk)
-    return value.hexdigest()
 
 
 def daily_targets(frame):
@@ -107,8 +99,6 @@ def build(args):
         if name not in membership:
             raise ValueError("A cached patient is absent from the fixed split lists")
         path = args.raw / "follow_ups" / (name + ".csv")
-        if not path.exists():
-            raise FileNotFoundError(path)
         raw_hashes[path.name] = digest(path)
         frame = pd.read_csv(path, low_memory=False)
         targets, counts = daily_targets(frame)

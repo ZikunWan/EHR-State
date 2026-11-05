@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from torch.utils.data import Dataset
 
+from ehr_state.datasets.dataset import SourceDataset
 from ehr_state.datasets.mimic_iv.event_context import age_at_time, event_context
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
 from ehr_state.datasets.mimic_iv.task_info import get_task_info
@@ -21,9 +21,6 @@ type DatasetSample = dict[str, Any]
 def read_patient_timeline(path: str | Path) -> list[TimelineBlock]:
     """Read one patient Timeline and decode its grouped raw event items."""
     timeline_path = Path(path)
-    if not timeline_path.is_file():
-        raise FileNotFoundError(f"Patient Timeline not found: {timeline_path}")
-
     frame = pd.read_parquet(timeline_path)
     required_columns = {"file_name", "starttime", "endtime", "hadm_id", "items"}
     missing_columns = sorted(required_columns - set(frame.columns))
@@ -285,7 +282,7 @@ def build_timeline_rows(
     return rows
 
 
-class MimicIVDataset(Dataset):
+class MimicIVDataset(SourceDataset):
     """Build model samples from preprocessed per-patient MIMIC-IV Timelines."""
 
     def __init__(

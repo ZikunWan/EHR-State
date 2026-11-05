@@ -8,7 +8,6 @@ events are preserved. Run the builder on the source cloud, then copy its output.
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import shutil
 from collections import Counter, defaultdict
@@ -22,7 +21,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import torch
 
-from ehr_state.datasets.sharded_timeline import file_digest
+from ehr_state.utils import sha256_file
 
 
 def write_json(path, value):
@@ -229,12 +228,12 @@ def prepare(args):
     flat = [r for result in results for r in result['records']]
     revised = pd.DataFrame(flat)
     revised.to_csv(output/'layer2/sequence_index.csv',index=False)
-    fingerprint = file_digest(output/'layer2/token_dictionary.csv')
+    fingerprint = sha256_file(output/'layer2/token_dictionary.csv')
     counts = {f'events:{sp}':int(revised.loc[revised.split.eq(sp),'row_count'].sum()) for sp in ['train','val','test']}
     write_json(output/'layer2/complete.json',dict(fingerprint=fingerprint,sequences=len(revised),audit=counts))
     write_json(output/'layer2/vocab_complete.json',dict(fingerprint=fingerprint,vocabulary_size=len(dictionary),
-        train_events=counts['events:train'],dictionary_sha256=file_digest(output/'layer2/token_dictionary.csv'),
-        bins_sha256=file_digest(output/'layer2/numeric_bins.json')))
+        train_events=counts['events:train'],dictionary_sha256=sha256_file(output/'layer2/token_dictionary.csv'),
+        bins_sha256=sha256_file(output/'layer2/numeric_bins.json')))
     target = output/old.name
     target.mkdir(exist_ok=True)
     # Preserve age-anchor decimal strings verbatim: a float read/write cycle
@@ -249,12 +248,12 @@ def prepare(args):
     patient_index['row_count'] = sizes.loc[patient_index.sequence_id].to_numpy()
     patient_index.to_csv(target/'sequence_index.csv',index=False)
     adapter['shard_signatures'] = {r['file']:r['signature'] for r in results}
-    adapter['dictionary_sha256'] = file_digest(output/'layer2/token_dictionary.csv')
+    adapter['dictionary_sha256'] = sha256_file(output/'layer2/token_dictionary.csv')
     adapter['layer2_dir'] = str(output/'layer2')
     torch.save(adapter,target/'adapter.pt')
     write_json(target/'complete.json',dict(format='ehr_state.sharded_ntp.v1',time_unit='days',
         sequence_granularity='mixed',sequence_granularity_by_dataset={'mimic_iv':'patient','eicu':'hospital_admission'},
-        sha256={f:file_digest(target/f) for f in ['adapter.pt','sequence_index.csv','segments.csv']}))
+        sha256={f:sha256_file(target/f) for f in ['adapter.pt','sequence_index.csv','segments.csv']}))
     write_json(output/'build_complete.json',dict(source=str(source),vocab_size=len(dictionary),new_tokens=len(extra),
         added_diagnoses=sum(r['added'] for r in results),unknown_diagnoses=sum(r['unknown'] for r in results),
         preserved_events=int(index.row_count.astype('int64').sum()),audit=dict(audit),events_by_split=counts))

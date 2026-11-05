@@ -7,14 +7,12 @@ conditions. This module performs preprocessing only, never model training.
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
-import hashlib
 import json
-import os
-from pathlib import Path
 import re
 import time
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -22,17 +20,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
 
+from ehr_state.utils import sha256_file as digest
+
 DAY_NS = 86_400_000_000_000
 LAB_DTYPE = np.dtype([("hadm", "<i4"), ("target", "<i2"), ("time", "<i8"),
                       ("row_id", "<i8"), ("label", "i1")])
-
-
-def digest(path):
-    h = hashlib.sha256()
-    with Path(path).open("rb") as handle:
-        for data in iter(lambda: handle.read(4 * 1024 * 1024), b""):
-            h.update(data)
-    return h.hexdigest()
 
 
 def write_json(path, data):

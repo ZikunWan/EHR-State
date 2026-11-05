@@ -28,6 +28,7 @@ from tqdm import tqdm
 from ehr_state.datasets.mimic_iv.dataset import build_timeline_rows
 from ehr_state.datasets.mimic_iv.event_context import age_at_time, event_context
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
+from ehr_state.utils import sha256_file as sha
 
 AUX = {
     "labtypeid",
@@ -94,10 +95,6 @@ def rows(path):
     opener = gzip.open if str(path).endswith(".gz") else open
     with opener(path, "rt", newline="") as handle:
         return list(csv.DictReader(handle))
-
-
-def sha(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def atomic_json(path, obj):

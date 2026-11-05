@@ -22,8 +22,7 @@ import pyarrow.parquet as pq
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.sharded_timeline import file_digest
-
+from ehr_state.utils import sha256_file
 
 AGE_CODE = "LOINC/30525-0"
 
@@ -137,7 +136,7 @@ def _prepare_locked(source, layer2, output, args):
         raise ValueError("Expected original sharded NTP adapter")
     inputs = [source / "adapter.pt", source / "sequence_index.csv", layer2 / "complete.json", args.eicu_patients.resolve(), Path(__file__)]
     manifest = {
-        "sources": {str(p): file_digest(p) for p in inputs},
+        "sources": {str(p): sha256_file(p) for p in inputs},
         "source_adapter": str(source),
         "time_policy": "MIMIC patient histories with anchor age/year; eICU independent hospital admissions with a shared admission-age anchor and hospital-relative offsets",
     }
@@ -259,7 +258,7 @@ def _prepare_locked(source, layer2, output, args):
         "sequence_granularity": "mixed",
         "sequence_granularity_by_dataset": granularity,
         "time_unit": "days",
-        "sha256": {name: file_digest(output / name) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")},
+        "sha256": {name: sha256_file(output / name) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")},
         "audit": dict(audit),
     })
     print(json.dumps(dict(audit), indent=2), flush=True)

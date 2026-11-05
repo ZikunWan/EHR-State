@@ -1,8 +1,8 @@
 """One-pass supervised post-training with shared-history semantic supervision."""
 import argparse
+import heapq
 import json
 import math
-import heapq
 import os
 import time
 from pathlib import Path
@@ -16,12 +16,15 @@ from safetensors.torch import load_file
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
-from ehr_state.datasets.indexed_timeline import IndexedTimelineWindows
-from ehr_state.datasets.longitudinal_timeline import LongitudinalTimelineSequences
-from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences, file_digest
+from ehr_state.datasets.dataset import (
+    IndexedTimelineWindows,
+    LongitudinalTimelineSequences,
+    ShardedTimelineSequences,
+)
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
-from ehr_state.training.direct_cosine import exact_history, union_components, stratified_indices
+from ehr_state.training.direct_cosine import exact_history, stratified_indices, union_components
+from ehr_state.utils import sha256_file
 from ehr_state.utils.checkpoint import save_model_safetensors
 
 
@@ -65,7 +68,7 @@ def initialize_supervised_stage(model, checkpoint):
         if state[key].shape != expected.shape or not torch.equal(state[key], expected.to(state[key].dtype)):
             raise ValueError(f"Supervised initialization changes {key}")
     model.load_state_dict(state, strict=True)
-    return dict(path=str(checkpoint), sha256=file_digest(checkpoint),
+    return dict(path=str(checkpoint), sha256=sha256_file(checkpoint),
                 projection_restored=projected, optimizer="fresh for the new supervised stage")
 
 
@@ -296,7 +299,7 @@ def run(args):
     if rank==0:
         frozen_heads={k:v for k,v in state.items() if k.startswith(("ntp.","value_ranking.","value_unit."))}
         save_model_safetensors(frozen_heads,output/"frozen_pretraining_heads.safetensors")
-        (output/"generation_heads.json").write_text(json.dumps(dict(source=config["pretrained_checkpoint"],sha256=file_digest(output/"frozen_pretraining_heads.safetensors"),usage="Merge these frozen heads with the supervised encoder for trajectory generation"),indent=2))
+        (output/"generation_heads.json").write_text(json.dumps(dict(source=config["pretrained_checkpoint"],sha256=sha256_file(output/"frozen_pretraining_heads.safetensors"),usage="Merge these frozen heads with the supervised encoder for trajectory generation"),indent=2))
     del state,source,native,matrix,loaded,expected
     transition_classes = config.get("transition_classes")
     if transition_classes is not None:
@@ -387,7 +390,7 @@ def run(args):
                 if record['mean_auroc']>best_validation:
                     best_validation=record['mean_auroc']
                     torch.save(dict(model={k:v.detach().cpu() for k,v in engine.module.state_dict().items()},model_config=engine.module.config.to_dict(),step=step,validation=record),output/'checkpoint_best.pt')
-            engine.save_checkpoint(str(output/"checkpoints"),tag=f"step_{step:09d}",client_state=dict(step=step,epochs=1,seed=42,rng_state=torch.get_rng_state(),cuda_rng_state=torch.cuda.get_rng_state(),sampled_cache_sha256=file_digest(cache/"complete.json")))
+            engine.save_checkpoint(str(output/"checkpoints"),tag=f"step_{step:09d}",client_state=dict(step=step,epochs=1,seed=42,rng_state=torch.get_rng_state(),cuda_rng_state=torch.cuda.get_rng_state(),sampled_cache_sha256=sha256_file(cache/"complete.json")))
             if rank==0:save_model_safetensors(engine.module.state_dict(),output/"model.safetensors")
             engine.train();last=time.monotonic()
         if args.max_steps and step>=args.max_steps:break

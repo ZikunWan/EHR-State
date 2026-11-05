@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import argparse
-from collections import defaultdict
 import json
 import math
+from collections import defaultdict
 from pathlib import Path
-import time
 
 import numpy as np
 import pandas as pd

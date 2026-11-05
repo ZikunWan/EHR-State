@@ -265,8 +265,6 @@ def _load_subject_records(
     source_paths = []
     for source_task in tte_task_specs:
         path = config.index_dir(split) / f"{source_task}.csv"
-        if not path.is_file():
-            raise FileNotFoundError(f"Required binary-task index not found: {path}")
         source_paths.append(path)
         records.extend((source_task, source) for source in read_csv_records(str(path)))
     grouped = group_records_by_key(records, lambda record: record[1]["subject_id"])

@@ -1,15 +1,15 @@
 """Index the exact native MIMIC prefixes needed by sampled supervised inputs."""
 import argparse
 import json
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-import torch
 import pyarrow as pa
-from concurrent.futures import ProcessPoolExecutor
+import torch
 
-from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences, file_digest
-from ehr_state.datasets.indexed_timeline import IndexedTimelineWindows
+from ehr_state.datasets.dataset import IndexedTimelineWindows, ShardedTimelineSequences
+from ehr_state.utils import sha256_file
 
 
 def initialize_worker(source_dir, output, events):
@@ -58,7 +58,7 @@ def prepare(root, cache, output, workers=8):
     files = [output / "offsets.npy", *[output / f"{key}.bin" for key in arrays]]
     marker = dict(source_cache_identity=source.cache_identity, patients=len(source), events=int(offsets[-1]),
         signatures={p.name: [p.stat().st_size, p.stat().st_mtime_ns] for p in files},
-        sha256={p.name: file_digest(p) for p in files}, sampled_cache_sha256=file_digest(cache / "complete.json"))
+        sha256={p.name: sha256_file(p) for p in files}, sampled_cache_sha256=sha256_file(cache / "complete.json"))
     (output / "complete.json").write_text(json.dumps(marker, indent=2) + "\n")
     indexed = IndexedTimelineWindows(output, source_directory=source_dir, expected_identity=source.cache_identity)
     for index in np.random.default_rng(42).choice(order, min(16, len(order)), replace=False):
