@@ -17,7 +17,7 @@ from sklearn.metrics import (
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from ehr_state.datasets.dataset import ShardedTimelineSequences
+from ehr_state.datasets.cache import ParquetSequenceStore
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.objectives import (
     TASK_CANDIDATE_DIAGNOSIS,
@@ -181,7 +181,7 @@ def run(config: dict, *, tqdm_position: int = 0) -> dict:
         sequence_split = None if cache.get("metadata", {}).get("global_sequence_index") else (
             "val" if split == "validation" else split
         )
-        sequences = ShardedTimelineSequences(
+        sequences = ParquetSequenceStore(
             config["data"]["sequence_cache"], split=sequence_split
         )
     dataset = MTSDataset(
@@ -189,7 +189,7 @@ def run(config: dict, *, tqdm_position: int = 0) -> dict:
         int(config.get("data", {}).get("max_events", 4096)),
         sequences=sequences,
         training=False,
-        prepare_lengths=not isinstance(sequences, ShardedTimelineSequences),
+        prepare_lengths=not isinstance(sequences, ParquetSequenceStore),
         recent_fraction=float(config.get("data", {}).get("recent_fraction", 1.0)),
         seed=int(runtime.get("seed", 42)),
         time_unit=str(cache.get("metadata", {}).get("time_unit", "hours")),

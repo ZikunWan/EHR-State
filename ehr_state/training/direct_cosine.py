@@ -12,7 +12,7 @@ import torch.nn.functional as F
 from safetensors.torch import load_file
 from sklearn.metrics import accuracy_score, roc_auc_score
 
-from ehr_state.datasets.dataset import exact_history as exact_history
+from ehr_state.datasets.cache import exact_history as exact_history
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
 from ehr_state.training.ntp import collate_sequences
@@ -75,21 +75,18 @@ def frozen_bundle(root, weights, dataset, max_events, cache_directory=None, chec
     native = torch.load(root / "input/cache/ehr_bench/patient/adapter_age_days/adapter.pt",
                         map_location="cpu", weights_only=False)
     if dataset in ("mimic_iv", "eicu"):
-        from ehr_state.datasets.dataset import (
-            LongitudinalTimelineSequences,
-            ShardedTimelineSequences,
-        )
+        from ehr_state.datasets.cache import ParquetSequenceStore
         directory = Path(cache_directory) if cache_directory is not None else root / "input/cache" / ("ehr_bench" if dataset == "mimic_iv" else "genhpf")
         cache = torch.load(directory / ("downstream.pt" if cache_directory is not None else "downstream_age_days.pt"), map_location="cpu", weights_only=False)
         canonical = cache["metadata"].get("sequence_cache") == "v5_diagnoses"
         components = source_payload if canonical or dataset == "eicu" else native
         metadata, target_matrix = components["metadata"], components["embedding_matrix"]
         if canonical:
-            sequences = LongitudinalTimelineSequences(source_directory, split=None)
+            sequences = ParquetSequenceStore(source_directory, split=None)
         elif dataset == "mimic_iv":
-            sequences = ShardedTimelineSequences(root / "input/cache/ehr_bench/patient/adapter_age_days", split=None)
+            sequences = ParquetSequenceStore(root / "input/cache/ehr_bench/patient/adapter_age_days", split=None)
         else:
-            sequences = LongitudinalTimelineSequences(source_directory, split=None)
+            sequences = ParquetSequenceStore(source_directory, split=None)
             parent = dict(zip(sequences.index.sequence_id, sequences.index.index))
             stays = {r.source_sequence_id.split(":")[-1]: (parent[r.sequence_id], float(r.base_days))
                      for r in sequences.segments.itertuples() if r.source_sequence_id.startswith("eicu:stay:")

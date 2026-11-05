@@ -47,14 +47,7 @@ from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
-from ehr_state.datasets.dataset import IndexedTimelineWindows, open_sharded_sequences
-from ehr_state.datasets.token_budget import (
-    FixedWindowBatchSampler,
-    PackedWindowBatchSampler,
-    PlannedDataset,
-    TokenBudgetSampler,
-    WindowTokenBudgetSampler,
-)
+from ehr_state.datasets.cache import IndexedTimelineWindows, ParquetSequenceStore
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.pretraining_model import EHRStateForPretraining
 from ehr_state.training.generative import GenerativeCollator, GenerativeDataset
@@ -84,6 +77,13 @@ from ehr_state.training.value_unit import ValueUnitDataset, collate_value_unit
 from ehr_state.training.zero_ntp import run_zero_ntp
 from ehr_state.utils import sha256_file
 from ehr_state.utils.checkpoint import restore_deepspeed_buffers, save_model_safetensors
+from ehr_state.utils.token_budget import (
+    FixedWindowBatchSampler,
+    PackedWindowBatchSampler,
+    PlannedDataset,
+    TokenBudgetSampler,
+    WindowTokenBudgetSampler,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -320,7 +320,7 @@ def build_training_components(config: dict, rank: int, world_size: int):
     if cache_format not in {"torch", "sharded_parquet"}:
         raise ValueError("data.sequence_cache_format must be torch or sharded_parquet")
     if cache_format == "sharded_parquet":
-        sequences = open_sharded_sequences(
+        sequences = ParquetSequenceStore(
             _required(config, "data", "sequence_cache"), split="train"
         )
         cache = {"metadata": sequences.metadata, "train": sequences}
@@ -372,9 +372,9 @@ def build_training_components(config: dict, rank: int, world_size: int):
             mts_cache = _load_torch(data_config["mts_cache"])
         if data_config.get("mts_sequence_cache"):
             mts_sequences = {
-                0: open_sharded_sequences(data_config["mts_eicu_sequence_cache"], split="train")
+                0: ParquetSequenceStore(data_config["mts_eicu_sequence_cache"], split="train")
                 if data_config.get("mts_eicu_sequence_cache") else sequences,
-                1: open_sharded_sequences(data_config["mts_sequence_cache"], split=None),
+                1: ParquetSequenceStore(data_config["mts_sequence_cache"], split=None),
             }
             if any(source.metadata.get("time_unit") != metadata.get("time_unit") for source in mts_sequences.values()):
                 raise ValueError("MTS sequence cache time unit differs from the NTP cache")
@@ -491,7 +491,7 @@ def build_training_components(config: dict, rank: int, world_size: int):
     validation = config["validation"]
     if training_config["backend"] == "deepspeed" and validation["enabled"]:
         val_sequences = (
-            open_sharded_sequences(data_config["sequence_cache"], split="val")
+            ParquetSequenceStore(data_config["sequence_cache"], split="val")
             if cache_format == "sharded_parquet"
             else cache.get("val")
         )

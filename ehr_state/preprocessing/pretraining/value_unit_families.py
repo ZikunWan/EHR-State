@@ -285,7 +285,7 @@ def continuous_items(payload, bins, *, items_per_family=128, seed=42):
 
 
 def build_cache(sequence_dir,output,loinc_root, *, items_per_family=128, seed=42):
-    from ehr_state.datasets.dataset import LongitudinalTimelineSequences
+    from ehr_state.datasets.cache import ParquetSequenceStore
 
     sequence_dir,output,loinc_root = map(Path,(sequence_dir,output,loinc_root))
     adapter = torch.load(sequence_dir/'adapter.pt',map_location='cpu',weights_only=False,mmap=True)
@@ -295,7 +295,7 @@ def build_cache(sequence_dir,output,loinc_root, *, items_per_family=128, seed=42
     # Continuous draws need a shared interval, not four distinct old grid points.
     payload = build_records(bins,meta['component_vocab'],meta['numeric_feature_keys'],loinc_root,minimum_reference_values=0)
     payload = continuous_items(payload,bins,items_per_family=items_per_family,seed=seed)
-    source = LongitudinalTimelineSequences(sequence_dir,split='train',cached_shards=1)
+    source = ParquetSequenceStore(sequence_dir,split='train',cached_shards=1)
     assert source.index['split'].eq('train').all()
     files = [loinc_root/'LoincTable/Loinc.csv']+sorted((loinc_root/'AccessoryFiles/GroupFile').glob('*'))
     payload['metadata'] = dict(version='loinc_groups_continuous_v2',finite=True,seed=seed,items_per_family=items_per_family,loinc_version='2.83',

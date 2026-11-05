@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
+from torch.utils.data import Dataset
 
-from ehr_state.datasets.dataset import SourceDataset
+from ehr_state.datasets.cache import EncodedTaskDataset, ParquetSequenceStore
 from ehr_state.datasets.mimic_iv.event_context import age_at_time, event_context
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
 from ehr_state.datasets.mimic_iv.task_info import get_task_info
@@ -282,8 +286,36 @@ def build_timeline_rows(
     return rows
 
 
-class MimicIVDataset(SourceDataset):
+def read_mimic_iv_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
+    """Read a MIMIC-IV patient history, including across admissions."""
+    if row["dataset"] != "mimic_iv":
+        raise ValueError("Expected a MIMIC-IV sequence")
+    if store.segments is not None:
+        return store.read_segments(row)
+
+    sample, _ = store.read_contiguous(row)
+    if store.metadata.get("time_origin") in {"mimic_anchor_age", "per_dataset_demographic_age"}:
+        relative_hours = sample["times"]
+        age_item = store.metadata["component_vocab"]["LOINC/30525-0"]
+        age_rows = np.flatnonzero(
+            (sample["item_ids"] == age_item) & sample["numeric_mask"].astype(bool)
+            & (relative_hours == 0)
+        )
+        start = sample["start_time"]
+        if start is None or len(age_rows) != 1:
+            raise ValueError("Expected one MIMIC age event at patient history start")
+        birth_year = start.year - int(sample["numeric_values"][age_rows[0]])
+        age_days = (start - datetime(birth_year, 1, 1)).total_seconds() / 86400.0
+        sample["time_origin_days"] = age_days
+        sample["_cutoff_times_hours"] = relative_hours
+        sample["times"] = age_days + relative_hours / 24.0
+    return sample
+
+
+class MimicIVDataset(Dataset):
     """Build model samples from preprocessed per-patient MIMIC-IV Timelines."""
+
+    from_cache = staticmethod(partial(EncodedTaskDataset, sequence_reader=read_mimic_iv_sequence))
 
     def __init__(
         self,

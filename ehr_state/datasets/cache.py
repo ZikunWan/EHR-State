@@ -1,11 +1,10 @@
-"""Read cached event sequences and assemble model-ready task samples."""
+"""Shared cache I/O and task window selection."""
 
 from __future__ import annotations
 
 import json
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
-from datetime import datetime
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 import numpy as np
@@ -92,6 +91,7 @@ class EncodedTaskDataset(Dataset):
         sequences: Sequence | str | Path | None = None,
         max_events: int | None = None,
         component_mapping: np.ndarray | None = None,
+        sequence_reader: Callable[[ParquetSequenceStore, pd.Series], dict] | None = None,
     ) -> None:
         if split not in {"train", "val", "validation", "test"}:
             raise ValueError("Expected split train, val, validation, or test")
@@ -109,7 +109,9 @@ class EncodedTaskDataset(Dataset):
             raise ValueError("Expected history times in hours or days")
         if isinstance(sequences, (str, Path)):
             sequence_split = None if metadata.get("global_sequence_index") else self.split
-            sequences = open_sharded_sequences(sequences, split=sequence_split)
+            sequences = ParquetSequenceStore(
+                sequences, split=sequence_split, reader=sequence_reader
+            )
         self.sequences = cache.get("sequences") if sequences is None else sequences
         self.max_events = max_events
         self.component_mapping = component_mapping
@@ -161,16 +163,17 @@ class SourceDataset(Dataset):
     from_cache = staticmethod(EncodedTaskDataset)
 
 
-class ShardedTimelineSequences(Sequence):
-    """Expose the existing encoded-sequence contract with a bounded worker-local LRU.
+class ParquetSequenceStore(Sequence):
+    """Read a cached index without changing its sequence order."""
 
-    Times are encounter-relative hours. Array fields are one-dimensional and
-    retain the existing NTP semantics; only event_ids=0 denotes padding.
-    Validation/test unknown tokens retain numeric values but cannot recover
-    component identity that layer 2 encoded as UNK.
-    """
-
-    def __init__(self, directory: str | Path, *, split: str | None, cached_shards: int = 2) -> None:
+    def __init__(
+        self,
+        directory: str | Path,
+        *,
+        split: str | None,
+        cached_shards: int = 2,
+        reader: Callable[[ParquetSequenceStore, pd.Series], dict] | None = None,
+    ) -> None:
         if split not in {None, "train", "val", "test"} or cached_shards < 1:
             raise ValueError("Expected train/val/test/None and cached_shards >= 1")
         self.directory = Path(directory)
@@ -180,13 +183,25 @@ class ShardedTimelineSequences(Sequence):
             raise ValueError("Unsupported sharded NTP cache format")
         payload = torch.load(self.directory / "adapter.pt", map_location="cpu", weights_only=False)
         self.metadata = payload["metadata"]
-        self._eicu_age_days = None
-        if self.metadata.get("time_origin") == "per_dataset_demographic_age":
-            anchors = pd.read_csv(
-                self.directory / "age_anchors.csv",
-                dtype={"stay_id": str},
+        self.age_days_by_stay: dict[str, float] | None = None
+        self.segments = None
+        if complete.get("sequence_granularity") in {"patient", "mixed"}:
+            if (
+                self.metadata.get("sequence_granularity") not in {"patient", "mixed"}
+                or self.metadata.get("time_unit") != "days"
+            ):
+                raise ValueError("Expected a segmented age-days adapter")
+            self.segments = pd.read_csv(
+                self.directory / "segments.csv",
+                dtype={"file": str, "sequence_id": str, "source_sequence_id": str},
+                keep_default_na=False,
             )
-            self._eicu_age_days = dict(zip(anchors["stay_id"], anchors["age_days"], strict=True))
+        self.reader = reader
+        if reader is None:
+            from ehr_state.datasets.eicu.dataset import read_eicu_sequence
+            from ehr_state.datasets.mimic_iv.dataset import read_mimic_iv_sequence
+
+            self.readers = {"mimic_iv": read_mimic_iv_sequence, "eicu": read_eicu_sequence}
         self.components = np.asarray(payload["event_components"], dtype=np.int64)
         # The adapter and layer-2 cache are sibling directories. Deriving this
         # path keeps a copied training bundle independent of its build machine.
@@ -259,6 +274,12 @@ class ShardedTimelineSequences(Sequence):
         if self._last_sequence is not None and self._last_sequence[0] == index:
             return self._last_sequence[1]
         row = self.index.iloc[index]
+        reader = self.reader if self.reader is not None else self.readers[row["dataset"]]
+        sample = reader(self, row)
+        self._last_sequence = (index, sample)
+        return sample
+
+    def read_contiguous(self, row: pd.Series) -> tuple[dict, np.ndarray]:
         table = self._read_rows(
             row["file"], int(row["row_start"]), int(row["row_count"]), row["sequence_id"]
         )
@@ -272,26 +293,7 @@ class ShardedTimelineSequences(Sequence):
         if not np.isfinite(times).all() or np.any(np.diff(times) < 0):
             raise ValueError("Sequence times must be finite and nondecreasing")
         start_time = table["time"][0].as_py()
-        time_origin_days = None
         relative_hours = (times - times[0]) / 60.0
-        origin = self.metadata.get("time_origin")
-        if origin == "mimic_anchor_age" or (
-            origin == "per_dataset_demographic_age" and row["dataset"] == "mimic_iv"
-        ):
-            age_item = self.metadata["component_vocab"]["LOINC/30525-0"]
-            age_rows = np.flatnonzero((components[:, 0] == age_item) & mask & (times == times[0]))
-            if start_time is None or len(age_rows) != 1:
-                raise ValueError("Expected one MIMIC age event at patient history start")
-            age = numeric[age_rows[0]]
-            birth_year = start_time.year - int(age)
-            time_origin_days = (start_time - datetime(birth_year, 1, 1)).total_seconds() / 86400.0
-            times = time_origin_days + relative_hours / 24.0
-        elif origin == "per_dataset_demographic_age" and row["dataset"] == "eicu":
-            age_days = self._eicu_age_days[row["stay_id"]]
-            time_origin_days = age_days + times[0] / 1440.0
-            times = age_days + times / 1440.0
-        else:
-            times = relative_hours
         types = self.metadata["type_vocab"]
         sample = {
             "subject_id": row["sequence_id"],
@@ -300,54 +302,14 @@ class ShardedTimelineSequences(Sequence):
             "item_ids": components[:, 0],
             "unit_ids": components[:, 1],
             "value_text_ids": components[:, 2],
-            "times": times,
+            "times": relative_hours,
             "numeric_values": np.where(mask, numeric, 0.0),
             "numeric_mask": mask.astype(float),
             "type_ids": np.array([types.get(value, 0) for value in table["category"].to_pylist()]),
         }
-        if time_origin_days is not None:
-            sample["time_origin_days"] = time_origin_days
-            sample["_cutoff_times_hours"] = relative_hours
-        self._last_sequence = (index, sample)
-        return sample
+        return sample, times
 
-
-def open_sharded_sequences(directory: str | Path, *, split: str | None) -> ShardedTimelineSequences:
-    """Select the reader that matches the prepared sequence layout."""
-    complete = json.loads((Path(directory) / "complete.json").read_text())
-    sequence_type = (
-        LongitudinalTimelineSequences
-        if complete.get("sequence_granularity") in {"patient", "mixed"}
-        else ShardedTimelineSequences
-    )
-    return sequence_type(directory, split=split)
-
-
-class LongitudinalTimelineSequences(ShardedTimelineSequences):
-    """Merge indexed segments on an age clock using the adapter's boundaries.
-
-    MIMIC sequences span a patient's admissions. New eICU sequences span only
-    one hospital admission, aligning its ICU stays by hospital-relative offsets.
-    Legacy patient adapters remain readable for reproducibility.
-    """
-
-    def __init__(self, directory, *, split, cached_shards=2):
-        super().__init__(directory, split=split, cached_shards=cached_shards)
-        if (
-            self.metadata.get("sequence_granularity") not in {"patient", "mixed"}
-            or self.metadata.get("time_unit") != "days"
-        ):
-            raise ValueError("Expected a segmented age-days adapter")
-        self.segments = pd.read_csv(
-            self.directory / "segments.csv",
-            dtype={"file": str, "sequence_id": str, "source_sequence_id": str},
-            keep_default_na=False,
-        )
-
-    def __getitem__(self, index):
-        if self._last_sequence is not None and self._last_sequence[0] == index:
-            return self._last_sequence[1]
-        row = self.index.iloc[index]
+    def read_segments(self, row: pd.Series) -> dict:
         begin = int(row["segment_start"])
         count = int(row["segment_count"])
         segments = self.segments.iloc[begin : begin + count]
@@ -402,7 +364,6 @@ class LongitudinalTimelineSequences(ShardedTimelineSequences):
         }
         if len(event_ids) != int(row["row_count"]):
             raise ValueError("Patient index event count mismatch")
-        self._last_sequence = (index, sample)
         return sample
 
 

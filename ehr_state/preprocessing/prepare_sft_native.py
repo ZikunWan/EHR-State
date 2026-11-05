@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow as pa
 import torch
 
-from ehr_state.datasets.dataset import IndexedTimelineWindows, ShardedTimelineSequences
+from ehr_state.datasets.cache import IndexedTimelineWindows, ParquetSequenceStore
 from ehr_state.utils import sha256_file
 
 
@@ -16,7 +16,7 @@ def initialize_worker(source_dir, output, events):
     global WORKER_SOURCE, WORKER_ARRAYS, WORKER_OFFSETS
     torch.set_num_threads(1)
     pa.set_cpu_count(1)
-    WORKER_SOURCE=ShardedTimelineSequences(source_dir,split=None,cached_shards=2)
+    WORKER_SOURCE=ParquetSequenceStore(source_dir,split=None,cached_shards=2)
     WORKER_OFFSETS=np.load(Path(output)/'offsets.npy',mmap_mode='r')
     WORKER_ARRAYS={key:np.memmap(Path(output)/f'{key}.bin',mode='r+',dtype=dtype,shape=(events,)) for key,dtype in IndexedTimelineWindows.DTYPES.items()}
 
@@ -37,7 +37,7 @@ def prepare(root, cache, output, workers=8):
         print("Native prefix index already exists", flush=True)
         return
     source_dir = root / "input/cache/ehr_bench/patient/adapter_age_days"
-    source = ShardedTimelineSequences(source_dir, split=None, cached_shards=2)
+    source = ParquetSequenceStore(source_dir, split=None, cached_shards=2)
     inputs = np.load(cache / "inputs.npz")
     mask = inputs["sequence_source"] == 1
     lengths = np.zeros(len(source), dtype=np.int64)

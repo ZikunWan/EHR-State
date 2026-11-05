@@ -8,14 +8,14 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset, Sampler, Subset
 
-from ehr_state.datasets.dataset import SEQUENCE_FIELDS as SEQUENCE_FIELDS
-from ehr_state.datasets.dataset import ShardedTimelineSequences
+from ehr_state.datasets.cache import SEQUENCE_FIELDS as SEQUENCE_FIELDS
+from ehr_state.datasets.cache import ParquetSequenceStore
 
 
 class ShardedTargetIndex:
     """Resolve (sequence, time_start, time_end, target) rows in constant memory per target."""
 
-    def __init__(self, sequences: ShardedTimelineSequences) -> None:
+    def __init__(self, sequences: ParquetSequenceStore) -> None:
         self.sequences = sequences
         self.counts = (
             sequences.index["row_count"].to_numpy() - sequences.index["initial_count"].to_numpy()
@@ -250,7 +250,7 @@ class CausalWindowDataset(Dataset):
         self.max_events = max_events
         lengths = (
             sequences.index["row_count"].to_numpy(dtype=np.int64)
-            if isinstance(sequences, ShardedTimelineSequences)
+            if isinstance(sequences, ParquetSequenceStore)
             else np.asarray([len(row["event_ids"]) for row in sequences], dtype=np.int64)
         )
         counts = (np.maximum(lengths - 1, 0) + max_events - 1) // max_events
@@ -261,7 +261,7 @@ class CausalWindowDataset(Dataset):
         self.lengths = np.minimum(max_events, lengths[self.rows] - self.offsets - 1)
         sources = (
             sequences.index["dataset"].to_numpy()
-            if isinstance(sequences, ShardedTimelineSequences)
+            if isinstance(sequences, ParquetSequenceStore)
             else np.asarray([row.get("dataset", "unknown") for row in sequences])
         )
         self.dataset_names = sorted(set(sources.tolist()))
@@ -300,7 +300,7 @@ class ShardedNextTimePointDataset(NextTimePointDataset):
 
     def __init__(
         self,
-        sequences: ShardedTimelineSequences,
+        sequences: ParquetSequenceStore,
         max_events: int,
         *,
         recent_events: int | None = None,

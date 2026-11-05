@@ -3,7 +3,7 @@ import random
 
 import pandas as pd
 
-from ehr_state.datasets.dataset import SourceDataset
+from ehr_state.datasets.cache import SourceDataset
 from ehr_state.datasets.pds.task_info import SAE_TASK, get_task_info
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 

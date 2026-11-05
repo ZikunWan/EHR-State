@@ -8,7 +8,7 @@ from collections import OrderedDict, defaultdict
 import pandas as pd
 from tqdm import tqdm
 
-from ehr_state.datasets.dataset import SourceDataset
+from ehr_state.datasets.cache import SourceDataset
 from ehr_state.datasets.ehrshot.task_info import get_task_info
 from ehr_state.preprocessing.ehrshot.generate_patient_ehr import (
     code_description,

@@ -9,7 +9,7 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.dataset import SourceDataset
+from ehr_state.datasets.cache import SourceDataset
 from ehr_state.datasets.renji.task_info import get_task_info
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 

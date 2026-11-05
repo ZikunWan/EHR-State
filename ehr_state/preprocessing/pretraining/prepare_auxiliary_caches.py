@@ -12,7 +12,7 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.dataset import ShardedTimelineSequences
+from ehr_state.datasets.cache import ParquetSequenceStore
 from ehr_state.training.value_ranking import ContinuousRankingDataset
 
 CCS_LABELS = [
@@ -134,7 +134,7 @@ def _cutoff_lengths(
                     raise ValueError(f"{path}: MIMIC task patient is absent from patient cache")
                 requested[entry[0]].add(int(cutoff))
 
-    sequences = ShardedTimelineSequences(sequence_dir, split=None, cached_shards=2)
+    sequences = ParquetSequenceStore(sequence_dir, split=None, cached_shards=2)
     lengths: dict[int, dict[int, int]] = {}
     for sequence_index in tqdm(
         sorted(requested), desc="MIMIC prediction-time lengths", unit="patient"
@@ -318,7 +318,7 @@ def _build_value_unit(sequence_dir: Path, output: Path, *, loinc_root: Path) -> 
 
 
 def _build_ranking(sequence_dir: Path, output: Path) -> None:
-    sequences = ShardedTimelineSequences(sequence_dir, split="train", cached_shards=8)
+    sequences = ParquetSequenceStore(sequence_dir, split="train", cached_shards=8)
     dataset = ContinuousRankingDataset(sequences, 16_384, seed=42)
     groups = []
     for query in dataset.queries:

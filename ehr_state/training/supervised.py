@@ -16,10 +16,9 @@ from safetensors.torch import load_file
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
-from ehr_state.datasets.dataset import (
+from ehr_state.datasets.cache import (
     IndexedTimelineWindows,
-    LongitudinalTimelineSequences,
-    ShardedTimelineSequences,
+    ParquetSequenceStore,
 )
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
@@ -171,9 +170,9 @@ class Histories(Dataset):
     def __init__(self, root, cache, native_mapping, max_events, validation=None, transition_classes=None):
         self.max_events, self.mapping, self.validation = max_events, native_mapping, validation
         base = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses"
-        source = LongitudinalTimelineSequences(base / "ntp_adapter_patient_mimic_hospital_eicu", split=None)
+        source = ParquetSequenceStore(base / "ntp_adapter_patient_mimic_hospital_eicu", split=None)
         self.full = source if validation is not None else None
-        self.native = ShardedTimelineSequences(root / "input/cache/ehr_bench/patient/adapter_age_days", split=None)
+        self.native = ParquetSequenceStore(root / "input/cache/ehr_bench/patient/adapter_age_days", split=None)
         self.indexed = None
         self.native_indexed = None
         if validation is None:

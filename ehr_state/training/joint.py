@@ -11,8 +11,8 @@ import torch
 from torch.nn.parallel import DistributedDataParallel
 from tqdm import tqdm
 
-from ehr_state.datasets.token_budget import BatchPlan
 from ehr_state.models.objectives import ranking_kl_loss
+from ehr_state.utils.token_budget import BatchPlan
 
 
 @dataclass(frozen=True)

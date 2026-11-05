@@ -7,11 +7,13 @@ import random
 import time
 import warnings
 from collections import defaultdict
+from functools import partial
 
 import pandas as pd
+from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from ehr_state.datasets.dataset import SourceDataset
+from ehr_state.datasets.cache import EncodedTaskDataset, ParquetSequenceStore
 from ehr_state.datasets.eicu.task_info import get_task_info
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
@@ -53,7 +55,28 @@ def _compute_eicu_table_length_worker(payload):
     return idx, cache_key, table_length
 
 
-class EICUDataset(SourceDataset):
+def read_eicu_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
+    """Read an eICU hospital sequence or a legacy single-stay history."""
+    if row["dataset"] != "eicu":
+        raise ValueError("Expected an eICU sequence")
+    if store.segments is not None:
+        return store.read_segments(row)
+
+    sample, offsets = store.read_contiguous(row)
+    if store.metadata.get("time_origin") == "per_dataset_demographic_age":
+        if store.age_days_by_stay is None:
+            anchors = pd.read_csv(store.directory / "age_anchors.csv", dtype={"stay_id": str})
+            store.age_days_by_stay = dict(zip(anchors["stay_id"], anchors["age_days"], strict=True))
+        age_days = store.age_days_by_stay[row["stay_id"]]
+        sample["time_origin_days"] = age_days + offsets[0] / 1440.0
+        sample["_cutoff_times_hours"] = sample["times"]
+        sample["times"] = age_days + offsets / 1440.0
+    return sample
+
+
+class EICUDataset(Dataset):
+    from_cache = staticmethod(partial(EncodedTaskDataset, sequence_reader=read_eicu_sequence))
+
     def __init__(
         self,
         root_dir=None,
