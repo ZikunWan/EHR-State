@@ -13,10 +13,11 @@ from ehr_state.datasets.ehrshot.dataset import EHRSHOTDataset
 from ehr_state.datasets.eicu.dataset import EICUDataset
 from ehr_state.datasets.mimic_iv.dataset import MimicIVDataset
 from ehr_state.datasets.pds.dataset import PDSDataset
+from ehr_state.datasets.pretraining.ntp import collate_sequences
 from ehr_state.datasets.renji.dataset import RenjiDataset
-from ehr_state.training.direct_cosine import digest, frozen_bundle, stratified_indices
-from ehr_state.training.ntp import collate_sequences
-from ehr_state.training.supervised import collate
+from ehr_state.training._runtime.frozen_model import frozen_bundle, stratified_indices
+from ehr_state.training._runtime.supervised import collate
+from ehr_state.utils import sha256_file as digest
 
 DATASETS = {
     "mimic_iv": MimicIVDataset,
@@ -160,7 +161,6 @@ def run(args):
                           records=sum(map(len, selected.values())), histories=len(keys))), flush=True)
     features = np.full((len(keys), model.config.dim), np.nan, dtype=np.float32)
     lengths = np.zeros(len(keys), dtype=np.int32)
-    skipped = {}
     device = next(model.parameters()).device
     pending, pending_ids, tokens, checked = [], [], 0, False
 
@@ -189,16 +189,14 @@ def run(args):
         int(columns["sequence_index"][representatives[h]]), history_key(columns, representatives[h])))
     for position, history_id in enumerate(order):
         index = representatives[history_id]
-        sequence_id = int(columns["sequence_index"][index])
-        if sequence_id < 0:
-            skipped[history_id] = "No matching hospital admission in the fixed test split"
-            continue
         try:
             sample = dataset[index]
         except ValueError as error:
-            if "Empty history" not in str(error):
+            if str(error) not in {
+                "No matching sequence in the fixed patient split",
+                "Empty history at the permitted prediction boundary",
+            }:
                 raise
-            skipped[history_id] = "Empty history before the permitted prediction boundary"
             continue
         size = len(sample["event_ids"])
         if pending and (tokens + size > args.tokens_per_batch or len(pending) == 128):
@@ -287,7 +285,7 @@ def run(args):
     print(json.dumps(dict(completed=True, dataset=args.dataset, output=str(args.output))), flush=True)
 
 
-def main():
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--weights", type=Path, required=True)
@@ -306,13 +304,9 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--shard-id", type=int, default=0)
     parser.add_argument("--shard-count", type=int, default=1)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.max_events > args.tokens_per_batch or args.max_events < 1:
         raise ValueError("Invalid event/token budget")
     if not 0 <= args.shard_id < args.shard_count:
         raise ValueError("Invalid inference shard")
     run(args)
-
-
-if __name__ == "__main__":
-    main()

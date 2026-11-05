@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import json
-import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -12,28 +10,11 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.cache import ParquetSequenceStore
-from ehr_state.training.value_ranking import ContinuousRankingDataset
-
-CCS_LABELS = [
-    "infectious and parasitic diseases",
-    "neoplasms",
-    "endocrine nutritional and metabolic diseases",
-    "diseases of blood and blood-forming organs",
-    "mental illness",
-    "diseases of the nervous system",
-    "diseases of the circulatory system",
-    "diseases of the respiratory system",
-    "diseases of the digestive system",
-    "diseases of the genitourinary system",
-    "complications of pregnancy childbirth and puerperium",
-    "diseases of the skin and subcutaneous tissue",
-    "diseases of the musculoskeletal system and connective tissue",
-    "congenital anomalies",
-    "injury and poisoning",
-    "symptoms signs and ill-defined conditions",
-    "residual diagnosis category",
-]
+from ehr_state.datasets.eicu.task_info import TASK_INFO as EICU_TASK_INFO
+from ehr_state.datasets.mimic_iv.dataset import ParquetSequenceStore
+from ehr_state.datasets.mimic_iv.task_info import TASK_INFO as MIMIC_TASK_INFO
+from ehr_state.datasets.pretraining.value_ranking import ContinuousRankingDataset
+from ehr_state.models.objectives import TASK_CLASSIFICATION
 
 
 def _humanize(name: str) -> str:
@@ -63,50 +44,21 @@ def _classification_specs(mimic_files: list[Path], eicu_files: list[Path]):
         keys = [f"{name}:0", f"{name}:1"]
         text = _humanize(name)
         texts.update({keys[0]: f"No {text}", keys[1]: f"Yes {text}"})
-        definitions.append((path, "mimic", len(specs), "classification", 2))
+        definitions.append((path, "mimic", len(specs)))
         specs.append({"name": name, "type": "classification", "prototype_keys": keys})
     for path in sorted(eicu_files):
         name = f"eicu_{path.stem}"
-        if path.stem == "diagnosis":
-            count, task_type = len(CCS_LABELS), "multilabel"
-            labels = CCS_LABELS
-        else:
-            values = pd.read_csv(path, usecols=["label"])["label"]
-            count, task_type = int(values.max()) + 1, "classification"
-            labels = [f"class {index}" for index in range(count)]
-            if path.stem in {"mortality", "long_term_mortality", "readmission"}:
-                labels = [f"No {_humanize(path.stem)}", f"Yes {_humanize(path.stem)}"]
+        values = pd.read_csv(path, usecols=["label"])["label"]
+        count = int(values.max()) + 1
+        labels = [f"class {index}" for index in range(count)]
+        if path.stem in {"mortality", "long_term_mortality", "readmission"}:
+            labels = [f"No {_humanize(path.stem)}", f"Yes {_humanize(path.stem)}"]
         keys = [f"{name}:{index}" for index in range(count)]
         texts.update(
             {key: f"{_humanize(name)}: {label}" for key, label in zip(keys, labels, strict=True)}
         )
-        definitions.append((path, "eicu", len(specs), task_type, count))
-        specs.append({"name": name, "type": task_type, "prototype_keys": keys})
-    return specs, texts, definitions
-
-
-def _tte_specs(files: list[tuple[Path, str]], offset: int):
-    specs, texts, definitions = [], {}, []
-    for path, dataset in sorted(files, key=lambda pair: (pair[1], pair[0].name)):
-        prefix = "mimic" if dataset == "mimic" else "eicu"
-        name = f"{prefix}_{path.stem}"
-        horizon = float(pd.read_csv(path, usecols=["horizon_days"])["horizon_days"].max())
-        if not math.isfinite(horizon) or horizon <= 0:
-            raise ValueError(f"{path}: horizon_days must be finite and positive")
-        bin_width_days = min(1.0, horizon)
-        bins = max(1, math.ceil(horizon / bin_width_days))
-        key = f"{name}:event"
-        specs.append(
-            {
-                "name": name,
-                "type": "tte",
-                "prototype_keys": [key],
-                "num_bins": bins,
-                "time_bin_width_days": bin_width_days,
-            }
-        )
-        texts[key] = f"Time to {_humanize(path.stem).removeprefix('Time to ')}"
-        definitions.append((path, dataset, offset + len(specs) - 1, "tte", bins))
+        definitions.append((path, "eicu", len(specs)))
+        specs.append({"name": name, "type": "classification", "prototype_keys": keys})
     return specs, texts, definitions
 
 
@@ -127,7 +79,11 @@ def _cutoff_lengths(
             dtype={"subject_id": str},
             chunksize=250_000,
         ):
-            cutoffs = pd.to_datetime(chunk["prediction_time"]).astype("int64").to_numpy()
+            cutoffs = (
+                pd.to_datetime(chunk["prediction_time"])
+                .to_numpy(dtype="datetime64[ns]")
+                .astype(np.int64)
+            )
             for subject, cutoff in zip(chunk["subject_id"], cutoffs, strict=True):
                 entry = sequence_map.get(subject)
                 if entry is None:
@@ -156,38 +112,33 @@ def _build_mts(
     prototype_texts: Path,
     mimic_cutoff_lengths: dict[int, dict[int, int]] | None = None,
 ) -> None:
-    mimic_class = sorted((tasks_dir / "classification/mimic_iv/train").glob("*.csv"))
-    eicu_class = sorted((tasks_dir / "classification/eicu/train").glob("*.csv"))
-    mimic_tte = sorted((tasks_dir / "time_to_event/mimic_iv/indices/train").glob("*.csv"))
-    eicu_tte = sorted((tasks_dir / "time_to_event/eicu/train").glob("*.csv"))
+    mimic_class = [
+        path
+        for path in (tasks_dir / "classification/mimic_iv/train").glob("*.csv")
+        if path.stem in MIMIC_TASK_INFO
+    ]
+    eicu_class = [
+        path
+        for path in (tasks_dir / "classification/eicu/train").glob("*.csv")
+        if path.stem in EICU_TASK_INFO
+    ]
     specs, texts, definitions = _classification_specs(mimic_class, eicu_class)
-    tte_specs, tte_texts, tte_definitions = _tte_specs(
-        [(path, "mimic") for path in mimic_tte] + [(path, "eicu") for path in eicu_tte],
-        len(specs),
-    )
-    specs.extend(tte_specs)
-    texts.update(tte_texts)
-    definitions.extend(tte_definitions)
     mimic_map, eicu_map = _sequence_maps(
         sequence_dir / "sequence_index.csv",
         mimic_sequence_dir / "sequence_index.csv",
     )
     if mimic_cutoff_lengths is None:
-        mimic_cutoff_lengths = _cutoff_lengths(
-            mimic_sequence_dir, mimic_class + mimic_tte, mimic_map
-        )
+        mimic_cutoff_lengths = _cutoff_lengths(mimic_sequence_dir, mimic_class, mimic_map)
     columns: dict[str, list[np.ndarray]] = defaultdict(list)
 
-    for path, dataset, task_id, task_type, _ in definitions:
+    for path, dataset, task_id in definitions:
         if dataset == "mimic":
-            usecols = ["subject_id", "prediction_time"]
-            usecols += ["label"] if task_type != "tte" else ["time_to_event", "event_observed"]
+            usecols = ["subject_id", "prediction_time", "label"]
             iterator = pd.read_csv(
                 path, usecols=usecols, dtype={"subject_id": str}, chunksize=250_000
             )
         else:
-            usecols = ["icustay_id", "obs_hours"]
-            usecols += ["label"] if task_type != "tte" else ["time_to_event", "event_observed"]
+            usecols = ["icustay_id", "obs_hours", "label"]
             iterator = pd.read_csv(path, usecols=usecols, chunksize=250_000)
         for chunk in iterator:
             if dataset == "mimic":
@@ -197,7 +148,11 @@ def _build_mts(
                 sequence_indices = np.asarray(
                     [entry[0] for entry in entries if entry is not None], dtype=np.int32
                 )
-                cutoff_ns = pd.to_datetime(chunk["prediction_time"]).astype("int64").to_numpy()
+                cutoff_ns = (
+                    pd.to_datetime(chunk["prediction_time"])
+                    .to_numpy(dtype="datetime64[ns]")
+                    .astype(np.int64)
+                )
                 sample_lengths = [
                     mimic_cutoff_lengths[entry[0]][int(cutoff)]
                     for entry, cutoff in zip(entries, cutoff_ns, strict=True)
@@ -219,55 +174,28 @@ def _build_mts(
             valid &= (cutoff_ns >= 0) | (cutoff_hours >= 0)
             if not valid.any():
                 continue
-            labels = (
-                chunk["time_to_event"].to_numpy(dtype=np.float32)
-                if task_type == "tte"
-                else np.zeros(len(chunk), dtype=np.float32)
-                if task_type == "multilabel"
-                else chunk["label"].str.lower().map({"no": 0.0, "yes": 1.0}).to_numpy()
-                if dataset == "mimic"
-                else chunk["label"].to_numpy(dtype=np.float32)
-            )
-            if task_type == "tte":
-                # The hazard loss consumes bin counts; source CSV times are in days.
-                labels = labels / specs[task_id]["time_bin_width_days"]
-            masks = np.zeros(len(chunk), dtype=np.uint32)
-            if task_type == "multilabel":
-                masks = np.asarray(
-                    [
-                        sum(1 << int(value) for value in ast.literal_eval(raw))
-                        for raw in chunk["label"]
-                    ],
-                    dtype=np.uint32,
-                )
-            observed = (
-                chunk["event_observed"].to_numpy(dtype=np.float32)
-                if task_type == "tte"
-                else np.zeros(len(chunk), dtype=np.float32)
-            )
+            labels = chunk["label"]
+            if dataset == "mimic":
+                labels = labels.str.lower().map({"no": 0.0, "yes": 1.0})
             _append_column(columns, "sequence_index", sequence_indices[valid], np.int32)
             _append_column(columns, "sequence_source", sequence_sources[valid], np.int8)
             _append_column(columns, "sample_length", np.asarray(sample_lengths)[valid], np.int32)
             _append_column(columns, "cutoff_time_ns", cutoff_ns[valid], np.int64)
             _append_column(columns, "cutoff_hours", cutoff_hours[valid], np.float32)
             _append_column(columns, "task_id", np.full(valid.sum(), task_id), np.int16)
-            _append_column(columns, "label", labels[valid], np.float32)
-            _append_column(columns, "event_observed", observed[valid], np.float32)
-            _append_column(columns, "multilabel_mask", masks[valid], np.uint32)
+            _append_column(columns, "label", labels.to_numpy()[valid], np.float32)
+            _append_column(columns, "event_observed", np.zeros(valid.sum()), np.float32)
+            _append_column(columns, "multilabel_mask", np.zeros(valid.sum()), np.uint32)
 
-    task_types = {"classification": 0, "multilabel": 1, "tte": 2}
     payload = {
         "metadata": {
             "task_specs": specs,
             "candidate_vocab": {},
-            "tte_label_time_unit": "bins",
         },
         "train": {
             "columns": {name: np.concatenate(parts) for name, parts in columns.items()},
-            "task_types": [task_types[spec["type"]] for spec in specs],
-            "task_output_counts": [
-                int(spec.get("num_bins", len(spec["prototype_keys"]))) for spec in specs
-            ],
+            "task_types": [TASK_CLASSIFICATION] * len(specs),
+            "task_output_counts": [len(spec["prototype_keys"]) for spec in specs],
         },
     }
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -291,8 +219,8 @@ def _parse_unit(registry, raw: str):
     text = text.replace("mcg", "ug").replace("mm Hg", "mmHg")
     text = text.replace("MEQ", "mEq").replace("meq", "mEq").replace("MMOL", "mmol")
     text = text.replace("mm3", "mm**3")
-    if text.startswith('/'):
-        text = '1'+text
+    if text.startswith("/"):
+        text = "1" + text
     replacements = {
         "#": "cell",
         "K/": "kilocell/",
@@ -355,7 +283,9 @@ def main() -> int:
         args.output_dir / "mts.pt",
         args.output_dir / "prototype_texts.json",
     )
-    _build_value_unit(args.sequence_dir, args.output_dir / "value_unit.pt", loinc_root=args.loinc_root)
+    _build_value_unit(
+        args.sequence_dir, args.output_dir / "value_unit.pt", loinc_root=args.loinc_root
+    )
     _build_ranking(args.sequence_dir, args.output_dir / "value_ranking.pt")
     return 0
 

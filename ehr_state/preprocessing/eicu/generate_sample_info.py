@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
 import json
 import logging
 import math
@@ -85,13 +84,7 @@ def assign_patient_splits(
     return patient_split
 
 
-def _label_value(value: Any, task_name: str) -> int | list[int] | None:
-    if task_name == "diagnosis":
-        if isinstance(value, str):
-            value = ast.literal_eval(value) if value.strip().startswith("[") else [value]
-        if not isinstance(value, (list, tuple)) or not value:
-            return None
-        return [int(item) for item in value]
+def _label_value(value: Any) -> int | None:
     if value is None or (isinstance(value, float) and math.isnan(value)):
         return None
     return int(value)
@@ -117,7 +110,7 @@ def build_classification_samples(
         for task_name in tasks:
             if task_name not in row_values:
                 continue
-            label = _label_value(row_values[task_name], task_name)
+            label = _label_value(row_values[task_name])
             if label is None:
                 continue
             task_prediction_hours = prediction_hours

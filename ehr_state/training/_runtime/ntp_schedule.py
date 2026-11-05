@@ -1,6 +1,6 @@
 """Learning rates indexed by consumed NTP targets, not batch count."""
 
-from ehr_state.training.joint import cosine_learning_rate
+from ehr_state.training._runtime.joint import cosine_learning_rate
 
 
 def warmup_constant_decay_rate(target: int, total: int, *, warmup: int, decay: int,
@@ -66,3 +66,12 @@ class TargetCosineScheduler:
             raise ValueError("Target-progress LR schedule differs from checkpoint")
         self.targets = int(state["targets"])
         self.step()
+
+
+def finite_batch_due(completed_steps: int, total_steps: int, batches: int) -> bool:
+    """Distribute a finite auxiliary pass across the primary optimizer steps."""
+    if not 0 <= completed_steps < total_steps or batches <= 0:
+        raise ValueError("Invalid finite auxiliary schedule")
+    batches = min(batches, total_steps)
+    return ((completed_steps + 1) * batches // total_steps
+            > completed_steps * batches // total_steps)

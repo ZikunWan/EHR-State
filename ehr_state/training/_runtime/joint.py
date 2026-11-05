@@ -12,6 +12,7 @@ from torch.nn.parallel import DistributedDataParallel
 from tqdm import tqdm
 
 from ehr_state.models.objectives import ranking_kl_loss
+from ehr_state.utils.checkpoint import resolved_model_config
 from ehr_state.utils.token_budget import BatchPlan
 
 
@@ -216,8 +217,6 @@ class JointTrainer:
         self._balanced_objectives: set[str] = set()
         self.start_step = 0
         self.data_identity = data_identity
-        if precision not in {"bf16", "fp32"}:
-            raise ValueError("precision must be bf16 or fp32")
         self.precision = precision
         self.deepspeed = bool(deepspeed)
         self.activation_checkpointing = activation_checkpointing
@@ -306,6 +305,9 @@ class JointTrainer:
     def resume(self, checkpoint: str | Path) -> int:
         checkpoint = Path(checkpoint)
         if self.deepspeed:
+            model_config = resolved_model_config(checkpoint)
+            if model_config.get("position_encoding") != self.raw_model.config.position_encoding:
+                raise ValueError("Resume checkpoint must declare the active encoder position encoding")
             loaded, payload = self.model.load_checkpoint(
                 str(checkpoint.parent), tag=checkpoint.name
             )
@@ -313,6 +315,9 @@ class JointTrainer:
                 raise ValueError(f"Could not load DeepSpeed checkpoint: {checkpoint}")
         else:
             payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+            model_config = payload.get("model_config", {})
+            if model_config.get("position_encoding") != self.raw_model.config.position_encoding:
+                raise ValueError("Resume checkpoint must declare the active encoder position encoding")
         if payload.get("data_identity") != self.data_identity:
             raise ValueError("Checkpoint data identity differs from the active training cache")
         if not self.deepspeed:
@@ -351,7 +356,7 @@ class JointTrainer:
                 self.device.type, dtype=torch.bfloat16, enabled=self.precision == "bf16"
             ):
                 outputs[objective] = self.model(objective, batch)
-            if objective == "ntp" and ntp_plan is not None and "loss_sum" in outputs[objective]:
+            if objective == "ntp" and ntp_plan is not None:
                 world_size = (
                     torch.distributed.get_world_size()
                     if torch.distributed.is_initialized()
@@ -366,7 +371,7 @@ class JointTrainer:
         lengths = batch["sequence_lengths"]
         count = len(lengths)
         width = self.ranking_microbatch_samples
-        if width < 1 or count != int(batch["group_count"]) * 32:
+        if count != int(batch["group_count"]) * 32:
             raise ValueError("VR microbatches require a fixed group of 32 patients")
         offsets = batch["cu_seqlens"]
         for start in range(0, count, width):
@@ -468,7 +473,7 @@ class JointTrainer:
                 torch.distributed.all_reduce(finite, op=torch.distributed.ReduceOp.MIN)
             if not finite.item():
                 raise FloatingPointError(f"Nonfinite {objective} loss on at least one rank")
-            if objective == "ntp" and ntp_plan is not None and "loss_sum" in output:
+            if objective == "ntp" and ntp_plan is not None:
                 world_size = torch.distributed.get_world_size()
                 output["loss"] = output["loss_sum"] * world_size / ntp_plan.global_targets
             objective_loss = output["loss"]

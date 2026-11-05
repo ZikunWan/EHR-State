@@ -285,7 +285,7 @@ def continuous_items(payload, bins, *, items_per_family=128, seed=42):
 
 
 def build_cache(sequence_dir,output,loinc_root, *, items_per_family=128, seed=42):
-    from ehr_state.datasets.cache import ParquetSequenceStore
+    from ehr_state.datasets.mimic_iv.dataset import ParquetSequenceStore
 
     sequence_dir,output,loinc_root = map(Path,(sequence_dir,output,loinc_root))
     adapter = torch.load(sequence_dir/'adapter.pt',map_location='cpu',weights_only=False,mmap=True)

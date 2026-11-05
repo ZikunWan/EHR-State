@@ -1,6 +1,5 @@
 """Merge disjoint frozen-inference shards and verify against the held-out cache."""
 import argparse
-import fcntl
 import json
 from pathlib import Path
 
@@ -8,8 +7,8 @@ import numpy as np
 import pandas as pd
 import torch
 
-from ehr_state.training.direct_cosine import digest
-from ehr_state.training.frozen_evaluate import classification_metrics
+from ehr_state.training._runtime.frozen_evaluate import classification_metrics
+from ehr_state.utils import sha256_file as digest
 
 
 def merge_task(directory, columns, task_id, spec, shard_count, checkpoint_sha, cache_sha):
@@ -37,12 +36,10 @@ def merge_task(directory, columns, task_id, spec, shard_count, checkpoint_sha, c
     if "raw_label" in columns:
         np.testing.assert_array_equal(raw, np.asarray(columns["raw_label"])[kept])
     p = arrays["probabilities"]
-    if not np.isfinite(p).all() or not np.allclose(p.sum(1), 1, atol=1e-5):
-        raise ValueError("Non-finite or unnormalized saved probabilities")
     logits = arrays["cosine"] / .07
     logits -= logits.max(1, keepdims=True)
     exp = np.exp(logits)
-    np.testing.assert_allclose(p, exp / exp.sum(1, keepdims=True), atol=2e-6)
+    np.testing.assert_allclose(p, exp / exp.sum(1, keepdims=True), atol=2e-6, equal_nan=False)
     result, binary = classification_metrics(arrays["labels"], p, raw, spec.get("label_values"))
     for key, values in binary.items():
         np.testing.assert_allclose(arrays[key], values, atol=1e-7)
@@ -65,6 +62,8 @@ def merge_task(directory, columns, task_id, spec, shard_count, checkpoint_sha, c
 
 
 def verify(root, folder, shard_count, cache_root=None, model_suffix=""):
+    import fcntl
+
     cache_root = Path(cache_root) if cache_root is not None else root / "input/cache/lab_evaluation"
     index = pd.read_csv(root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu/sequence_index.csv",
                         dtype=str, keep_default_na=False)
@@ -116,16 +115,12 @@ def verify(root, folder, shard_count, cache_root=None, model_suffix=""):
     return report
 
 
-def main():
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--shard-count", type=int, default=2)
     parser.add_argument("--cache-root", type=Path)
     parser.add_argument("--model-suffix", default="")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     verify(args.root, args.output, args.shard_count, args.cache_root, args.model_suffix)
-
-
-if __name__ == "__main__":
-    main()

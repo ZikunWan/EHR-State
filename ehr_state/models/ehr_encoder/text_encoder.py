@@ -1,12 +1,11 @@
-import math
-
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
 from transformers import AutoConfig, AutoModel
 
 
 class TextEncoder(nn.Module):
+    """Generate text embeddings from the projection stored in older text checkpoints."""
+
     def __init__(self, model_name_or_path: str, embed_dim: int = 768, freeze_bert: bool = False):
         super().__init__()
         config = AutoConfig.from_pretrained(model_name_or_path, output_hidden_states=True)
@@ -21,12 +20,10 @@ class TextEncoder(nn.Module):
             nn.GELU(),
             nn.Linear(hidden_size, hidden_size),
         )
-        self.logit_scale = nn.Parameter(torch.ones([]) * math.log(1 / 0.07))
         self._init_projection(hidden_size)
         self.ensure_parameters_contiguous()
 
     def _init_projection(self, hidden_size: int) -> None:
-        nn.init.constant_(self.logit_scale, math.log(1 / 0.07))
         for layer in self.mlp_embed:
             if isinstance(layer, nn.Linear):
                 nn.init.normal_(layer.weight, std=hidden_size**-0.5)
@@ -47,13 +44,6 @@ class TextEncoder(nn.Module):
         if pooled is None:
             pooled = output.last_hidden_state[:, 0]
         return self.mlp_embed(pooled)
-
-    def forward(
-        self, text1: dict[str, torch.Tensor], text2: dict[str, torch.Tensor]
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        text1_features = F.normalize(self.encode_text(text1), dim=-1)
-        text2_features = F.normalize(self.encode_text(text2), dim=-1)
-        return text1_features, text2_features, self.logit_scale.exp()
 
     def ensure_parameters_contiguous(self) -> None:
         with torch.no_grad():

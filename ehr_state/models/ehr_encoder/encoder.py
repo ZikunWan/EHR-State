@@ -21,7 +21,6 @@ class _BaseEHRTransformer(nn.Module):
             numeric_embedding_dim=config.numeric_embedding_dim,
             numeric_n_frequencies=config.numeric_n_frequencies,
             numeric_frequency_init_scale=config.numeric_frequency_init_scale,
-            use_time_encoding=config.position_encoding == "time_sinusoidal",
         )
 
     def numeric_feature_ids(self, item_ids, unit_ids):
@@ -166,20 +165,16 @@ class EHRTransformer(_BaseEHRTransformer):
             item_emb,
             unit_emb,
             value_emb,
-            times,
             numeric_values,
             numeric_mask,
             numeric_feature_ids,
             type_ids=type_ids,
             content_mask=content_mask,
-            sequence_mask=seq_mask,
         )
 
-        rotary_sin = rotary_cos = None
-        if self.config.position_encoding == "age_rope":
-            rotary_sin, rotary_cos = age_rotary_embedding(
-                times, self.config.dim // self.config.heads, self.config.rope_base
-            )
+        rotary_sin, rotary_cos = age_rotary_embedding(
+            times, self.config.dim // self.config.heads, self.config.rope_base
+        )
 
         for layer in self.layers:
             if self.training and self.activation_checkpointing:

@@ -6,12 +6,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ehr_state.models.ehr_encoder.embedding import TimeEncoding
-
 TASK_CLASSIFICATION = 0
-TASK_MULTILABEL = 1
-TASK_TTE = 2
-TASK_CANDIDATE_DIAGNOSIS = 3
 
 
 def ranking_kl_loss(
@@ -149,25 +144,8 @@ class ValueUnitHead(nn.Module):
         }
 
 
-def discrete_hazard_loss(
-    logits: torch.Tensor,
-    times: torch.Tensor,
-    observed: torch.Tensor,
-) -> torch.Tensor:
-    """Discrete-time hazard loss for event/censoring times measured in bins."""
-    bins = torch.arange(logits.size(1), device=logits.device)
-    event_bins = torch.ceil(times).long().sub(1).clamp(0, logits.size(1) - 1)
-    completed_bins = torch.floor(times).long().clamp(0, logits.size(1))
-    valid = bins[None] < completed_bins[:, None]
-    valid |= observed.bool()[:, None] & bins[None].eq(event_bins[:, None])
-    targets = torch.zeros_like(logits)
-    targets.scatter_(1, event_bins[:, None], observed.to(targets.dtype)[:, None])
-    losses = F.binary_cross_entropy_with_logits(logits.float(), targets.float(), reduction="none")
-    return losses.masked_fill(~valid, 0.0).sum(dim=1) / valid.sum(dim=1).clamp_min(1)
-
-
 class SemanticPredictionHead(nn.Module):
-    """One shared semantic prototype head for all downstream task types."""
+    """Classify patient states using a shared bank of semantic prototypes."""
 
     def __init__(
         self,
@@ -178,7 +156,6 @@ class SemanticPredictionHead(nn.Module):
         *,
         task_output_counts: Sequence[int] | None = None,
         temperature: float = 0.07,
-        max_tte_bins: int = 365,
     ) -> None:
         super().__init__()
         if task_prototypes.ndim != 3:
@@ -195,10 +172,7 @@ class SemanticPredictionHead(nn.Module):
         self.register_buffer("prototype_mask", prototype_mask.bool())
         self.register_buffer("task_types", torch.as_tensor(task_types, dtype=torch.long))
         if task_output_counts is None:
-            task_output_counts = [
-                max_tte_bins if task_type == TASK_TTE else int(mask.sum())
-                for task_type, mask in zip(task_types, prototype_mask, strict=True)
-            ]
+            task_output_counts = [int(mask.sum()) for mask in prototype_mask]
         if len(task_output_counts) != len(task_types) or any(
             int(count) < 1 for count in task_output_counts
         ):
@@ -207,8 +181,6 @@ class SemanticPredictionHead(nn.Module):
             "task_output_counts", torch.as_tensor(task_output_counts, dtype=torch.long)
         )
         self.temperature = float(temperature)
-        self.time_encoding = TimeEncoding(semantic_dim)
-        self.max_tte_bins = int(max_tte_bins)
 
     def _scores(self, states: torch.Tensor, prototypes: torch.Tensor) -> torch.Tensor:
         prototypes = F.normalize(prototypes.float(), dim=-1)
@@ -219,12 +191,6 @@ class SemanticPredictionHead(nn.Module):
         patient_states: torch.Tensor,
         task_ids: torch.Tensor,
         labels: torch.Tensor,
-        *,
-        multilabel_targets: torch.Tensor | None = None,
-        event_observed: torch.Tensor | None = None,
-        candidate_prototypes: torch.Tensor | None = None,
-        candidate_mask: torch.Tensor | None = None,
-        candidate_labels: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, dict[int, torch.Tensor]]:
         task_ids = task_ids.long()
         projected = self.state_projection(patient_states.to(self.state_projection.weight.dtype))
@@ -233,79 +199,30 @@ class SemanticPredictionHead(nn.Module):
         task_logits: dict[int, torch.Tensor] = {}
         for task_id in task_ids.unique().tolist():
             rows = task_ids.eq(task_id)
-            task_type = int(self.task_types[task_id])
+            if int(self.task_types[task_id]) != TASK_CLASSIFICATION:
+                raise ValueError(f"Task {task_id} is not an active classification task")
             output_count = int(self.task_output_counts[task_id])
-            if task_type == TASK_CANDIDATE_DIAGNOSIS:
-                if (
-                    candidate_prototypes is None
-                    or candidate_mask is None
-                    or candidate_labels is None
-                ):
-                    raise ValueError("candidate diagnosis supervision is incomplete")
-                logits = self._scores(states[rows], candidate_prototypes[rows])
-                valid = candidate_mask[rows].bool()
-                losses = F.binary_cross_entropy_with_logits(
-                    logits.float(), candidate_labels[rows].float(), reduction="none"
-                )
-                sample_losses[rows] = losses.masked_fill(~valid, 0.0).sum(-1) / valid.sum(
-                    -1
-                ).clamp_min(1)
-            elif task_type == TASK_TTE:
-                if event_observed is None:
-                    raise ValueError("event_observed is required")
-                if output_count > self.max_tte_bins:
-                    raise ValueError(
-                        f"TTE task contains {output_count} bins; maximum is {self.max_tte_bins}"
-                    )
-                base = self.task_prototypes[task_id, :1][None].expand(
-                    int(rows.sum()), output_count, -1
-                )
-                times = torch.arange(
-                    1, output_count + 1, device=states.device, dtype=torch.float32
-                )[None].expand(int(rows.sum()), -1)
-                # Match the unit-norm semantic prototypes before combining directions.
-                time_vectors = F.normalize(self.time_encoding(times).float(), dim=-1)
-                logits = self._scores(states[rows], base + time_vectors)
-                sample_losses[rows] = discrete_hazard_loss(
-                    logits, labels[rows].float(), event_observed[rows].float()
+            prototypes = self.task_prototypes[task_id, :output_count][None].expand(
+                int(rows.sum()), -1, -1
+            )
+            logits = self._scores(states[rows], prototypes)
+            if output_count == 1:
+                sample_losses[rows] = F.binary_cross_entropy_with_logits(
+                    logits[:, 0].float(), labels[rows].float(), reduction="none"
                 )
             else:
-                prototypes = self.task_prototypes[task_id, :output_count][None].expand(
-                    int(rows.sum()), -1, -1
+                sample_losses[rows] = F.cross_entropy(
+                    logits.float(), labels[rows].long(), reduction="none"
                 )
-                logits = self._scores(states[rows], prototypes)
-                if task_type == TASK_CLASSIFICATION:
-                    if output_count == 1:
-                        sample_losses[rows] = F.binary_cross_entropy_with_logits(
-                            logits[:, 0].float(), labels[rows].float(), reduction="none"
-                        )
-                    else:
-                        sample_losses[rows] = F.cross_entropy(
-                            logits.float(), labels[rows].long(), reduction="none"
-                        )
-                elif task_type == TASK_MULTILABEL:
-                    if multilabel_targets is None:
-                        raise ValueError("multilabel_targets are required")
-                    sample_losses[rows] = F.binary_cross_entropy_with_logits(
-                        logits.float(),
-                        multilabel_targets[rows, :output_count].float(),
-                        reduction="none",
-                    ).mean(dim=-1)
-                else:
-                    raise ValueError(f"Unknown semantic task type: {task_type}")
             task_logits[int(task_id)] = logits
         return sample_losses.mean(), sample_losses.detach(), task_logits
 
 
 __all__ = [
     "SemanticPredictionHead",
-    "TASK_CANDIDATE_DIAGNOSIS",
     "TASK_CLASSIFICATION",
-    "TASK_MULTILABEL",
-    "TASK_TTE",
     "ValueRankingHead",
     "ValueUnitHead",
-    "discrete_hazard_loss",
     "ranking_kl_loss",
     "value_unit_soft_kl_loss",
 ]

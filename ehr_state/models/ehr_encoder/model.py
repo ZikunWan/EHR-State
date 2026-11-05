@@ -7,6 +7,8 @@ from transformers import PreTrainedModel
 from .config import EHREncoderConfig
 from .encoder import EHRTransformer
 
+LEGACY_ENCODER_TIME_BUFFER = "encoder.embedding.time_enc.div_term"
+
 
 class EHREncoder(PreTrainedModel):
     """Decoder-only encoder for dense longitudinal EHR event representations."""
@@ -17,7 +19,19 @@ class EHREncoder(PreTrainedModel):
     def __init__(self, config: EHREncoderConfig) -> None:
         super().__init__(config)
         self.encoder = EHRTransformer(config)
+        self.register_load_state_dict_pre_hook(self._discard_retired_buffers)
         self.post_init()
+
+    @staticmethod
+    def _discard_retired_buffers(
+        module: nn.Module, state_dict: dict[str, torch.Tensor], prefix: str, *_: object
+    ) -> None:
+        # Older age-RoPE checkpoints still stored these unused buffers.
+        for key in (
+            LEGACY_ENCODER_TIME_BUFFER,
+            "mts.time_encoding.div_term",
+        ):
+            state_dict.pop(prefix + key, None)
 
     def _init_weights(self, module: nn.Module) -> None:
         if isinstance(module, (nn.Linear, nn.Embedding)):

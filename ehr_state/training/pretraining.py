@@ -47,41 +47,42 @@ from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
-from ehr_state.datasets.cache import IndexedTimelineWindows, ParquetSequenceStore
-from ehr_state.models.ehr_encoder.config import EHREncoderConfig
-from ehr_state.models.pretraining_model import EHRStateForPretraining
-from ehr_state.training.generative import GenerativeCollator, GenerativeDataset
-from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
-from ehr_state.training.mts import (
+from ehr_state.datasets.mimic_iv.dataset import IndexedTimelineWindows, ParquetSequenceStore
+from ehr_state.datasets.pretraining.generative import GenerativeCollator, GenerativeDataset
+from ehr_state.datasets.pretraining.mts import (
     MTSDataset,
     TaskBalancedBatchSampler,
-    build_candidate_bank,
+    active_task_ids,
     build_prototype_bank,
     collate_packed_mts,
+    select_task_records,
 )
-from ehr_state.training.ntp import (
-    BlockShuffleSampler,
+from ehr_state.datasets.pretraining.ntp import (
     CausalWindowDataset,
-    NextTimePointDataset,
     NTPSubset,
-    ShardedNextTimePointDataset,
     collate_packed_sequences,
     collate_sequences,
 )
-from ehr_state.training.pretrain_config import deepspeed_config, resolve_runtime_config
-from ehr_state.training.value_ranking import (
+from ehr_state.datasets.pretraining.value_ranking import (
     ContinuousRankingDataset,
     collate_packed_ranking,
 )
-from ehr_state.training.value_unit import ValueUnitDataset, collate_value_unit
-from ehr_state.training.zero_ntp import run_zero_ntp
+from ehr_state.datasets.pretraining.value_unit import ValueUnitDataset, collate_value_unit
+from ehr_state.models.ehr_encoder.config import EHREncoderConfig
+from ehr_state.models.pretraining_model import EHRStateForPretraining
+from ehr_state.training._runtime.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
+from ehr_state.training._runtime.pretrain_config import deepspeed_config, resolve_runtime_config
+from ehr_state.training._runtime.zero_ntp import run_zero_ntp
 from ehr_state.utils import sha256_file
-from ehr_state.utils.checkpoint import restore_deepspeed_buffers, save_model_safetensors
+from ehr_state.utils.checkpoint import (
+    resolved_model_config,
+    restore_deepspeed_buffers,
+    save_model_safetensors,
+)
 from ehr_state.utils.token_budget import (
     FixedWindowBatchSampler,
     PackedWindowBatchSampler,
     PlannedDataset,
-    TokenBudgetSampler,
     WindowTokenBudgetSampler,
 )
 
@@ -90,7 +91,6 @@ logger = logging.getLogger(__name__)
 
 PATH_KEYS = {
     "sequence_cache",
-    "downstream_cache",
     "component_embedding_cache",
     "semantic_embedding_cache",
     "mts_cache",
@@ -103,9 +103,6 @@ PATH_KEYS = {
     "run_dir",
     "resume_from",
     "initialize_from",
-    "pretrained_checkpoint",
-    "checkpoint",
-    "results_path",
 }
 
 
@@ -124,8 +121,6 @@ def load_config(path: str | Path, model_config: str | Path | None = None) -> dic
     config_path = Path(path).expanduser().resolve()
     with config_path.open(encoding="utf-8") as handle:
         config = yaml.safe_load(handle) or {}
-    if not isinstance(config, dict):
-        raise ValueError("The pretraining configuration root must be a mapping")
     model_reference = model_config or config.get("model_config")
     if model_reference:
         model_path = Path(model_reference).expanduser()
@@ -140,7 +135,8 @@ def load_config(path: str | Path, model_config: str | Path | None = None) -> dic
         config["model_config"] = str(model_path)
     if "model_config" in config and not config.get("model"):
         raise ValueError("Provide a model definition in model_config or pass --model-config.")
-    return resolve_runtime_config(_resolve_paths(config, config_path.parent))
+    config.setdefault("model", {}).setdefault("position_encoding", "age_rope")
+    return _resolve_paths(config, config_path.parent)
 
 
 def _required(config: dict, section: str, key: str):
@@ -161,11 +157,6 @@ def load_component_embeddings(path: str | Path, metadata: dict) -> torch.Tensor:
     for key in ("embedding_matrix", "component_embeddings"):
         if key in payload:
             return torch.as_tensor(payload[key]).float()
-    if "embeddings" not in payload or "component_vocab" not in metadata:
-        raise ValueError(
-            "Component embedding cache needs a matrix, or `embeddings` plus "
-            "metadata.component_vocab"
-        )
     embeddings = payload["embeddings"]
     vocabulary = metadata["component_vocab"]
     dimension = int(payload.get("text_dim", next(iter(embeddings.values())).numel()))
@@ -184,8 +175,6 @@ def load_component_embeddings(path: str | Path, metadata: dict) -> torch.Tensor:
 def load_semantic_embeddings(path: str | Path) -> dict[str, torch.Tensor]:
     payload = _load_torch(path)
     embeddings = payload.get("embeddings", payload)
-    if not isinstance(embeddings, dict) or not embeddings:
-        raise ValueError("Semantic embedding cache must contain a non-empty embedding mapping")
     return {str(key): torch.as_tensor(value).float() for key, value in embeddings.items()}
 
 
@@ -217,9 +206,7 @@ def _loader(
     seed: int,
 ) -> DataLoader:
     sampler = None
-    if isinstance(dataset, ShardedNextTimePointDataset):
-        sampler = BlockShuffleSampler(dataset, seed=seed, rank=rank, world_size=world_size)
-    elif world_size > 1:
+    if world_size > 1:
         sampler = DistributedSampler(
             dataset,
             num_replicas=world_size,
@@ -238,9 +225,7 @@ def _loader(
         pin_memory=torch.cuda.is_available(),
         drop_last=world_size > 1,
         generator=(torch.Generator().manual_seed(seed) if getattr(dataset, "finite", False) else None),
-        # Recreate sharded workers each epoch so epoch-dependent history sampling
-        # receives the dataset's updated seed state.
-        persistent_workers=workers > 0 and not isinstance(dataset, ShardedNextTimePointDataset),
+        persistent_workers=workers > 0,
     )
 
 
@@ -268,11 +253,7 @@ def _mts_loader(dataset, training: dict, rank: int, world_size: int) -> DataLoad
 
 
 def _token_budget_loader(dataset, training: dict, rank: int, world_size: int) -> DataLoader:
-    sampler_type = (
-        WindowTokenBudgetSampler
-        if training["global_targets_per_step"] is None
-        else TokenBudgetSampler
-    )
+    sampler_type = WindowTokenBudgetSampler
     if training["batch_sampler"] == "fixed":
         sampler_type = FixedWindowBatchSampler
     elif training["batch_sampler"] == "packed":
@@ -310,7 +291,7 @@ def _token_budget_loader(dataset, training: dict, rank: int, world_size: int) ->
 
 
 def build_training_components(config: dict, rank: int, world_size: int):
-    config = resolve_runtime_config(config)
+    """Build the model and loaders from the resolved run configuration."""
     data_config = config.get("data", {})
     model_config = config.get("model", {})
     pretraining_config = config.get("pretraining", {})
@@ -326,24 +307,28 @@ def build_training_components(config: dict, rank: int, world_size: int):
         cache = {"metadata": sequences.metadata, "train": sequences}
     else:
         cache = _load_torch(_required(config, "data", "sequence_cache"))
-    if "metadata" not in cache or "train" not in cache:
-        raise ValueError("Sequence cache must contain `metadata` and `train`")
     metadata = cache["metadata"]
     sequences = cache["train"]
-    if metadata.get("sequence_granularity") in {"patient", "mixed"}:
-        for objective, cache_key in ((schedule.mts, "mts_cache"), (schedule.value_ranking, "ranking_cache")):
-            if objective and data_config.get(cache_key):
-                auxiliary = _load_torch(data_config[cache_key])
-                auxiliary_metadata = auxiliary.get("metadata", {})
-                if (auxiliary_metadata.get("source_cache_identity") is not None and
-                        auxiliary_metadata["source_cache_identity"] != sequences.cache_identity):
-                    raise ValueError(f"{cache_key} was built for a different NTP cache")
-                expected_granularity = {"patient", "mixed"} if cache_key == "mts_cache" else {metadata["sequence_granularity"]}
-                if (auxiliary_metadata.get("time_unit") != "days" or
-                        auxiliary_metadata.get("sequence_granularity") not in expected_granularity):
-                    raise ValueError(f"{cache_key} must match the age-days sequence sources")
-                if cache_key == "mts_cache" and auxiliary_metadata.get("sequence_granularity") == "mixed" and not data_config.get("mts_eicu_sequence_cache"):
-                    raise ValueError("Mixed MTS cache requires data.mts_eicu_sequence_cache")
+    auxiliary_caches = {}
+    for objective, cache_key in ((schedule.mts, "mts_cache"), (schedule.value_ranking, "ranking_cache")):
+        if not objective or not data_config.get(cache_key):
+            continue
+        auxiliary = _load_torch(data_config[cache_key])
+        auxiliary_caches[cache_key] = auxiliary
+        if metadata.get("sequence_granularity") not in {"patient", "mixed"}:
+            continue
+        auxiliary_metadata = auxiliary.get("metadata", {})
+        source_identity = auxiliary_metadata.get("source_cache_identity")
+        if source_identity is not None and source_identity != sequences.cache_identity:
+            raise ValueError(f"{cache_key} was built for a different NTP cache")
+        granularity = auxiliary_metadata.get("sequence_granularity")
+        expected_granularity = (
+            {"patient", "mixed"} if cache_key == "mts_cache" else {metadata["sequence_granularity"]}
+        )
+        if auxiliary_metadata.get("time_unit") != "days" or granularity not in expected_granularity:
+            raise ValueError(f"{cache_key} must match the age-days sequence sources")
+        if cache_key == "mts_cache" and granularity == "mixed" and not data_config.get("mts_eicu_sequence_cache"):
+            raise ValueError("Mixed MTS cache requires data.mts_eicu_sequence_cache")
     context_events = int(pretraining_config.get("context_events", 4096))
     seed = int(training_config.get("seed", 42))
     workers = int(training_config.get("workers", 4))
@@ -364,12 +349,9 @@ def build_training_components(config: dict, rank: int, world_size: int):
             raise ValueError("Generative histories were prepared for a different NTP vocabulary")
 
     task_prototypes = prototype_mask = task_types = output_counts = None
-    candidate_prototypes = None
-    mts_cache = cache
     mts_sequences = sequences
     if schedule.mts:
-        if data_config.get("mts_cache"):
-            mts_cache = _load_torch(data_config["mts_cache"])
+        mts_cache = auxiliary_caches.pop("mts_cache", cache)
         if data_config.get("mts_sequence_cache"):
             mts_sequences = {
                 0: ParquetSequenceStore(data_config["mts_eicu_sequence_cache"], split="train")
@@ -378,18 +360,14 @@ def build_training_components(config: dict, rank: int, world_size: int):
             }
             if any(source.metadata.get("time_unit") != metadata.get("time_unit") for source in mts_sequences.values()):
                 raise ValueError("MTS sequence cache time unit differs from the NTP cache")
-        task_specs = mts_cache.get("metadata", {}).get("task_specs")
-        if not task_specs or "train" not in mts_cache:
-            raise ValueError("MTS is enabled but its cache lacks metadata.task_specs or train")
+        task_specs = mts_cache["metadata"]["task_specs"]
+        mts_task_ids = active_task_ids(mts_cache["metadata"])
+        mts_records = select_task_records(mts_cache["train"], mts_task_ids, len(task_specs))
         semantic_embeddings = load_semantic_embeddings(
             _required(config, "data", "semantic_embedding_cache")
         )
         task_prototypes, prototype_mask, task_types, output_counts = build_prototype_bank(
             task_specs, semantic_embeddings
-        )
-        candidate_prototypes = build_candidate_bank(
-            mts_cache.get("metadata", {}).get("candidate_vocab", {}),
-            semantic_embeddings,
         )
 
     encoder_config = EHREncoderConfig(
@@ -401,7 +379,7 @@ def build_training_components(config: dict, rank: int, world_size: int):
         mlp_dim=int(model_config.get("mlp_dim", 3072)),
         dropout=float(model_config.get("dropout", 0.0)),
         max_sequence_length=int(model_config.get("max_sequence_length", context_events)),
-        position_encoding=str(model_config.get("position_encoding", "time_sinusoidal")),
+        position_encoding=str(model_config.get("position_encoding", "age_rope")),
         rope_base=float(model_config.get("rope_base", 10000.0)),
         numeric_feature_keys=list(metadata.get("numeric_feature_keys", [])),
         numeric_embedding_dim=int(model_config.get("numeric_embedding_dim", 24)),
@@ -421,7 +399,6 @@ def build_training_components(config: dict, rank: int, world_size: int):
         ),
         ranking_target_temperature=float(pretraining_config.get("ranking_target_temperature", 1.0)),
         semantic_temperature=float(pretraining_config.get("semantic_temperature", 0.07)),
-        max_tte_bins=int(pretraining_config.get("max_tte_bins", 365)),
         value_unit_dim=int(pretraining_config.get("value_unit_dim", 256)),
         value_unit_embedding_temperature=float(
             pretraining_config.get("value_unit_embedding_temperature", 0.1)
@@ -436,7 +413,6 @@ def build_training_components(config: dict, rank: int, world_size: int):
         prototype_mask=prototype_mask,
         task_types=task_types,
         task_output_counts=output_counts,
-        candidate_prototypes=candidate_prototypes,
     )
     model.encoder.activation_checkpointing = (
         training_config.get("activation_checkpointing", False) is True
@@ -448,30 +424,11 @@ def build_training_components(config: dict, rank: int, world_size: int):
         "rank": rank,
         "seed": seed,
     }
-    dataset_type = (
-        ShardedNextTimePointDataset if cache_format == "sharded_parquet" else NextTimePointDataset
-    )
-    if pretraining_config.get("ntp_mode") == "causal_window":
-        if encoder_config.max_sequence_length < context_events:
-            raise ValueError("Model length limit cannot truncate causal input/label alignment")
-        dataset_type = CausalWindowDataset
-    ntp_dataset = dataset_type(
-        sequences,
-        context_events,
-        recent_events=pretraining_config.get("recent_events"),
-        seed=seed,
-        **({"time_unit": str(metadata.get("time_unit", "hours"))}
-           if dataset_type is CausalWindowDataset else {}),
-    )
-    if training_config["backend"] == "deepspeed" or dataset_type is CausalWindowDataset:
-        ntp_loader = _token_budget_loader(ntp_dataset, training_config, rank, world_size)
-    else:
-        ntp_loader = _loader(
-            ntp_dataset,
-            collate_sequences,
-            batch_size=int(training_config.get("batch_size", 32)),
-            **common,
-        )
+    if encoder_config.max_sequence_length < context_events:
+        raise ValueError("Model length limit cannot truncate causal input/label alignment")
+    time_unit = str(metadata.get("time_unit", "hours"))
+    ntp_dataset = CausalWindowDataset(sequences, context_events, time_unit=time_unit)
+    ntp_loader = _token_budget_loader(ntp_dataset, training_config, rank, world_size)
     loaders = {"ntp": ntp_loader}
     if schedule.generative:
         directory = data_config["generative_cache"]
@@ -493,21 +450,10 @@ def build_training_components(config: dict, rank: int, world_size: int):
         val_sequences = (
             ParquetSequenceStore(data_config["sequence_cache"], split="val")
             if cache_format == "sharded_parquet"
-            else cache.get("val")
+            else cache["val"]
         )
-        if val_sequences is None or not len(val_sequences):
-            raise ValueError("Validation is enabled but the cache has no val split")
-        val_dataset = dataset_type(
-            val_sequences,
-            context_events,
-            recent_events=pretraining_config.get("recent_events"),
-            seed=validation["seed"],
-            **({"time_unit": str(metadata.get("time_unit", "hours"))}
-               if dataset_type is CausalWindowDataset else {}),
-        )
-        maximum = validation[
-            "max_windows" if dataset_type is CausalWindowDataset else "max_targets"
-        ]
+        val_dataset = CausalWindowDataset(val_sequences, context_events, time_unit=time_unit)
+        maximum = validation["max_windows"]
         if maximum is not None and maximum < len(val_dataset):
             indices = np.random.default_rng(validation["seed"]).choice(
                 len(val_dataset), size=maximum, replace=False
@@ -533,7 +479,6 @@ def build_training_components(config: dict, rank: int, world_size: int):
         )
         allowed = metadata.get("ranking_queries")
         allowed_queries = None if allowed is None else {tuple(map(int, row)) for row in allowed}
-        ranking_cache = data_config.get("ranking_cache")
         ranking_sequences = sequences
         if data_config.get("ranking_sequence_cache"):
             ranking_sequences = IndexedTimelineWindows(
@@ -544,11 +489,11 @@ def build_training_components(config: dict, rank: int, world_size: int):
         ranking_dataset = (
             ContinuousRankingDataset.from_cache(
                 ranking_sequences,
-                _load_torch(ranking_cache),
+                auxiliary_caches.pop("ranking_cache"),
                 ranking_context_events,
                 seed=seed,
             )
-            if ranking_cache
+            if data_config.get("ranking_cache")
             else ContinuousRankingDataset(
                 ranking_sequences,
                 ranking_context_events,
@@ -569,7 +514,7 @@ def build_training_components(config: dict, rank: int, world_size: int):
     if schedule.mts:
         loaders["mts"] = _mts_loader(
             MTSDataset(
-                mts_cache["train"],
+                mts_records,
                 context_events,
                 sequences=mts_sequences if cache_format == "sharded_parquet" else None,
                 prepare_lengths=False,
@@ -582,7 +527,6 @@ def build_training_components(config: dict, rank: int, world_size: int):
             world_size,
         )
     if schedule.value_unit:
-        records = cache.get("value_unit_train")
         if data_config.get("value_unit_cache"):
             records = _load_torch(data_config["value_unit_cache"])
             if isinstance(records, dict):
@@ -590,9 +534,9 @@ def build_training_components(config: dict, rank: int, world_size: int):
                 if (auxiliary_metadata.get("source_cache_identity") is not None and
                         auxiliary_metadata["source_cache_identity"] != sequences.cache_identity):
                     raise ValueError("value_unit_cache was built for a different NTP cache")
-                records = records.get("train", records.get("records"))
-        if not records:
-            raise ValueError("VU is enabled but no value-unit records were provided")
+                records = records["train"] if "train" in records else records["records"]
+        else:
+            records = cache["value_unit_train"]
         loaders["value_unit"] = _loader(
             ValueUnitDataset(records, seed=seed),
             collate_value_unit,
@@ -629,8 +573,10 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def _initialize_from_ntp(model: EHRStateForPretraining, checkpoint: str | Path) -> None:
     path = Path(checkpoint).resolve()
+    source_config = resolved_model_config(path)
     if path.is_dir() and (path / "mp_rank_00_model_states.pt").exists():
         payload = _load_torch(path / "mp_rank_00_model_states.pt")
+        source_config = payload.get("model_config", source_config)
         state = payload.get("module", payload)
     elif path.is_dir() and next(path.glob("zero_pp_rank_*_model_states.pt"), None):
         from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
@@ -639,13 +585,16 @@ def _initialize_from_ntp(model: EHRStateForPretraining, checkpoint: str | Path) 
             str(path.parent), tag=path.name, exclude_frozen_parameters=False
         )
         restore_deepspeed_buffers(state, path)
-    elif path.is_file() and path.suffix == ".safetensors":
+    elif path.suffix == ".safetensors":
         from safetensors.torch import load_file
 
         state = load_file(str(path), device="cpu")
     else:
         payload = _load_torch(path)
-        state = payload.get("module", payload)
+        source_config = payload.get("model_config", source_config)
+        state = payload.get("module", payload.get("model", payload))
+    if source_config.get("position_encoding") != model.config.position_encoding:
+        raise ValueError("NTP checkpoint must declare the active encoder position encoding")
     ntp_state = {
         key: value
         for key, value in state.items()
@@ -658,6 +607,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     config = load_config(args.config, args.model_config)
+    training = config.setdefault("training", {})
+    pretraining = config.setdefault("pretraining", {})
     if args.run_dir:
         config.setdefault("output", {})["run_dir"] = str(Path(args.run_dir).resolve())
     if args.initialize_from:
@@ -665,21 +616,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             Path(args.initialize_from).resolve()
         )
     if args.zero_stage is not None:
-        config["training"]["deepspeed"].setdefault("zero_optimization", {})["stage"] = (
-            args.zero_stage
-        )
+        zero = training.setdefault("deepspeed", {}).setdefault("zero_optimization", {})
+        zero["stage"] = args.zero_stage
     if args.context_events is not None:
-        config["pretraining"]["context_events"] = args.context_events
+        pretraining["context_events"] = args.context_events
     if args.ranking_context_events is not None:
-        config["pretraining"]["ranking_context_events"] = args.ranking_context_events
+        pretraining["ranking_context_events"] = args.ranking_context_events
     if args.max_tokens_per_gpu is not None:
-        config["training"]["max_tokens_per_gpu"] = args.max_tokens_per_gpu
+        training["max_tokens_per_gpu"] = args.max_tokens_per_gpu
     if args.gradient_accumulation_steps is not None:
-        config["training"]["gradient_accumulation_steps"] = args.gradient_accumulation_steps
+        training["gradient_accumulation_steps"] = args.gradient_accumulation_steps
     if args.checkpoint_every is not None:
-        config["training"]["checkpoint_every"] = args.checkpoint_every
+        training["checkpoint_every"] = args.checkpoint_every
     if args.activation_checkpointing is not None:
-        config["training"]["activation_checkpointing"] = args.activation_checkpointing
+        training["activation_checkpointing"] = args.activation_checkpointing
+    config = resolve_runtime_config(config)
     device, rank, world_size = _distributed_context()
     seed = int(config.get("training", {}).get("seed", 42)) + rank
     random.seed(seed)
@@ -763,8 +714,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     if schedule_start >= total_steps:
         raise ValueError("Continuation schedule must begin before the final step")
     base_learning_rate = float(training.get("learning_rate", 1e-4))
-    if base_learning_rate <= 0:
-        raise ValueError("training.learning_rate must be positive")
     schedule_name = str(training.get("learning_rate_schedule", "constant"))
     if schedule_name == "cosine":
         learning_rate_scheduler = torch.optim.lr_scheduler.LambdaLR(

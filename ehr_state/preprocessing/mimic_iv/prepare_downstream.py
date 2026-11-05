@@ -20,7 +20,8 @@ import torch
 from tqdm import tqdm
 
 from ehr_state.datasets.mimic_iv.event_context import age_at_time
-from ehr_state.models.objectives import TASK_CLASSIFICATION, TASK_MULTILABEL, TASK_TTE
+from ehr_state.datasets.mimic_iv.task_info import TASK_INFO
+from ehr_state.models.objectives import TASK_CLASSIFICATION
 from ehr_state.preprocessing.pretraining.prepare_auxiliary_caches import (
     _build_mts,
     _cutoff_lengths,
@@ -95,10 +96,14 @@ def _encode_patient_shard(source_name: str) -> tuple[list[dict], str, list[int]]
     index_path = _PATIENT_LAYER2 / "indices" / f"{source.stem}.json"
     if target.exists() and index_path.exists():
         stat = target.stat()
-        return json.loads(index_path.read_text()), f"events/{source.name}", [
-            stat.st_size,
-            stat.st_mtime_ns,
-        ]
+        return (
+            json.loads(index_path.read_text()),
+            f"events/{source.name}",
+            [
+                stat.st_size,
+                stat.st_mtime_ns,
+            ],
+        )
 
     frame = pq.read_table(
         source,
@@ -140,9 +145,7 @@ def _encode_patient_shard(source_name: str) -> tuple[list[dict], str, list[int]]
             code = _text(event["code"])
             unit = _text(event["unit"])
             numeric = (
-                float(event["numeric_value"])
-                if pd.notna(event["numeric_value"])
-                else math.nan
+                float(event["numeric_value"]) if pd.notna(event["numeric_value"]) else math.nan
             )
             encoded.append(
                 {
@@ -154,9 +157,7 @@ def _encode_patient_shard(source_name: str) -> tuple[list[dict], str, list[int]]
                     "split": _text(event["split"]),
                     "time": event["time"],
                     "time_offset_minutes": (event["time"] - first).total_seconds() / 60,
-                    "token_id": _event_token(
-                        code, unit, numeric, _text(event["text_value"])
-                    ),
+                    "token_id": _event_token(code, unit, numeric, _text(event["text_value"])),
                     "numeric_value": numeric,
                     "category": _text(event["category"]),
                     "source_order": position,
@@ -228,9 +229,7 @@ def build_patient_cache(ntp_sequence_dir: Path, output_root: Path, workers: int)
         writer.writerows(records)
     _copy_from_temporary(temporary_index, index_path)
 
-    adapter = torch.load(
-        ntp_sequence_dir / "adapter.pt", map_location="cpu", weights_only=False
-    )
+    adapter = torch.load(ntp_sequence_dir / "adapter.pt", map_location="cpu", weights_only=False)
     adapter["metadata"] = dict(adapter["metadata"], sequence_granularity="patient")
     adapter["shard_signatures"] = signatures
     temporary_adapter = (adapter_dir / "adapter.pt").with_suffix(".tmp")
@@ -253,8 +252,7 @@ def build_patient_cache(ntp_sequence_dir: Path, output_root: Path, workers: int)
 def _sequence_map(index_path: Path) -> dict[str, tuple[int, int]]:
     frame = pd.read_csv(index_path, dtype={"subject_id": str}, keep_default_na=False)
     return {
-        str(row["subject_id"]): (index, int(row["row_count"]))
-        for index, row in frame.iterrows()
+        str(row["subject_id"]): (index, int(row["row_count"])) for index, row in frame.iterrows()
     }
 
 
@@ -265,23 +263,6 @@ def _classification_spec(path: Path) -> dict:
         "type": "classification",
         "prototype_keys": keys,
         "binary": True,
-    }
-
-
-def _tte_spec(path: Path) -> dict:
-    bins = max(
-        1,
-        int(
-            math.ceil(
-                float(pd.read_csv(path, usecols=["horizon_days"])["horizon_days"].max())
-            )
-        ),
-    )
-    return {
-        "name": path.stem,
-        "type": "tte",
-        "prototype_keys": [f"mimic_{path.stem}:event"],
-        "num_bins": bins,
     }
 
 
@@ -297,68 +278,48 @@ def _add_task_file(
     columns,
     path: Path,
     task_id: int,
-    task_type: str,
     sequence_map: dict[str, tuple[int, int]],
     cutoff_lengths: dict[int, dict[int, int]],
 ) -> None:
-    usecols = ["subject_id", "prediction_time"]
-    usecols += (
-        ["time_to_event", "event_observed"] if task_type == "tte" else ["label"]
-    )
     for chunk in pd.read_csv(
-        path, usecols=usecols, dtype={"subject_id": str}, chunksize=250_000
+        path,
+        usecols=["subject_id", "prediction_time", "label"],
+        dtype={"subject_id": str},
+        chunksize=250_000,
     ):
         entries = [sequence_map.get(subject) for subject in chunk["subject_id"]]
         if any(entry is None for entry in entries):
-            missing = chunk.loc[
-                [entry is None for entry in entries], "subject_id"
-            ].nunique()
+            missing = chunk.loc[[entry is None for entry in entries], "subject_id"].nunique()
             raise ValueError(
                 f"{path}: {missing} task patients are absent from the local patient cache"
             )
-        sequence_indices = np.asarray(
-            [entry[0] for entry in entries if entry is not None]
+        sequence_indices = np.asarray([entry[0] for entry in entries if entry is not None])
+        cutoff_ns = (
+            pd.to_datetime(chunk["prediction_time"])
+            .to_numpy(dtype="datetime64[ns]")
+            .astype(np.int64)
         )
-        cutoff_ns = pd.to_datetime(chunk["prediction_time"]).astype("int64").to_numpy()
         lengths = [
             cutoff_lengths[entry[0]][int(cutoff)]
             for entry, cutoff in zip(entries, cutoff_ns, strict=True)
             if entry is not None
         ]
-        if task_type == "tte":
-            labels = chunk["time_to_event"].to_numpy(dtype=np.float32)
-            observed = chunk["event_observed"].to_numpy(dtype=np.float32)
-        else:
-            labels = (
-                chunk["label"]
-                .str.lower()
-                .map({"no": 0.0, "yes": 1.0})
-                .to_numpy()
-            )
-            observed = np.zeros(len(chunk), dtype=np.float32)
+        labels = chunk["label"].str.lower().map({"no": 0.0, "yes": 1.0}).to_numpy()
         _append(columns, "sequence_index", sequence_indices, np.int32)
         _append(columns, "sample_length", lengths, np.int32)
         _append(columns, "cutoff_time_ns", cutoff_ns, np.int64)
         _append(columns, "cutoff_hours", np.full(len(chunk), -1), np.float32)
         _append(columns, "task_id", np.full(len(chunk), task_id), np.int16)
         _append(columns, "label", labels, np.float32)
-        _append(columns, "event_observed", observed, np.float32)
+        _append(columns, "event_observed", np.zeros(len(chunk)), np.float32)
         _append(columns, "multilabel_mask", np.zeros(len(chunk)), np.uint32)
 
 
 def _payload(columns, task_specs: list[dict]) -> dict:
-    task_types = {
-        "classification": TASK_CLASSIFICATION,
-        "multilabel": TASK_MULTILABEL,
-        "tte": TASK_TTE,
-    }
     return {
         "columns": {name: np.concatenate(parts) for name, parts in columns.items()},
-        "task_types": [task_types[spec["type"]] for spec in task_specs],
-        "task_output_counts": [
-            int(spec.get("num_bins", len(spec["prototype_keys"])))
-            for spec in task_specs
-        ],
+        "task_types": [TASK_CLASSIFICATION] * len(task_specs),
+        "task_output_counts": [len(spec["prototype_keys"]) for spec in task_specs],
     }
 
 
@@ -368,22 +329,17 @@ def build(root: Path, workers: int, ntp_sequence_dir: Path) -> Path:
     )
     tasks_root = root / "input/tasks"
     class_root = tasks_root / "classification/mimic_iv"
-    tte_root = tasks_root / "time_to_event/mimic_iv/indices"
-    train_class = sorted((class_root / "train").glob("*.csv"))
-    train_tte = sorted((tte_root / "train").glob("*.csv"))
-    task_specs = [_classification_spec(path) for path in train_class]
-    task_specs += [_tte_spec(path) for path in train_tte]
+    task_files = {
+        split: [
+            path for path in sorted((class_root / split).glob("*.csv")) if path.stem in TASK_INFO
+        ]
+        for split in SPLITS
+    }
+    task_specs = [_classification_spec(path) for path in task_files["train"]]
     task_ids = {spec["name"]: index for index, spec in enumerate(task_specs)}
     sequence_map = _sequence_map(patient_adapter / "sequence_index.csv")
-    task_files = [
-        path
-        for split in SPLITS
-        for path in (
-            list((class_root / split).glob("*.csv"))
-            + list((tte_root / split).glob("*.csv"))
-        )
-    ]
-    cutoff_lengths = _cutoff_lengths(patient_adapter, task_files, sequence_map)
+    files = [path for paths in task_files.values() for path in paths]
+    cutoff_lengths = _cutoff_lengths(patient_adapter, files, sequence_map)
 
     source_adapter = torch.load(
         patient_adapter / "adapter.pt", map_location="cpu", weights_only=False
@@ -399,21 +355,8 @@ def build(root: Path, workers: int, ntp_sequence_dir: Path) -> Path:
     payload = {"metadata": metadata}
     for source_split, target_split in SPLITS.items():
         columns = _empty_columns()
-        for path in sorted((class_root / source_split).glob("*.csv")):
-            task_id = task_ids[path.stem]
-            _add_task_file(
-                columns,
-                path,
-                task_id,
-                task_specs[task_id]["type"],
-                sequence_map,
-                cutoff_lengths,
-            )
-        for path in sorted((tte_root / source_split).glob("*.csv")):
-            task_id = task_ids[path.stem]
-            _add_task_file(
-                columns, path, task_id, "tte", sequence_map, cutoff_lengths
-            )
+        for path in task_files[source_split]:
+            _add_task_file(columns, path, task_ids[path.stem], sequence_map, cutoff_lengths)
         payload[target_split] = _payload(columns, task_specs)
 
     output = root / "input/cache/ehr_bench/downstream.pt"
@@ -435,9 +378,7 @@ def build(root: Path, workers: int, ntp_sequence_dir: Path) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--root", type=Path, default=Path(__file__).resolve().parents[4]
-    )
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[4])
     parser.add_argument("--ntp-sequence-dir", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=32)
     args = parser.parse_args()

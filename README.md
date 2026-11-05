@@ -16,12 +16,12 @@ Each server needs GitHub access for the SSH clone. To update an existing checkou
 
 ## Configure and run
 
-Each training and evaluation command takes a run configuration through `--config`. Set cache and output paths in that YAML. Relative paths in the YAML resolve from its directory. For pretraining, supply an architecture YAML through `model_config` or `--model-config`. Publish each released checkpoint with its `resolved_config.json`.
+The training entry points are `ehr_state.training.pretraining` and `ehr_state.training.post_training`. For pretraining, supply the run YAML through `--config` and the architecture through `model_config` or `--model-config`. Relative paths in the run YAML resolve from its directory. Supervised post-training takes its experiment JSON through `--config`. Publish each released checkpoint with its `resolved_config.json`.
 
 Run NTP pretraining with the configuration for your experiment. DeepSpeed uses the GPUs visible to the launcher.
 
 ```bash
-deepspeed --no_local_rank --module ehr_state.training.pretrain \
+deepspeed --no_local_rank --module ehr_state.training.pretraining \
   --config /path/to/pretrain_ntp.yaml --model-config /path/to/model.yaml
 ```
 
@@ -29,14 +29,17 @@ deepspeed --no_local_rank --module ehr_state.training.pretrain \
 
 For joint second-stage pretraining, set `output.initialize_from` to the completed NTP weights for the **same model size and positional encoding**. Its MTS, ranking, and value-unit caches must match the selected sequence data. Pass the second-stage configuration to the same module.
 
-For downstream tasks, provide separate configurations for fine-tuning and evaluation.
+Run supervised post-training with its prepared histories, then evaluate a checkpoint on a downstream cache.
 
 ```bash
-deepspeed --include localhost:0 --no_local_rank --module ehr_state.training.finetune \
-  --config /path/to/finetune.yaml
-deepspeed --include localhost:0 --no_local_rank --module ehr_state.training.evaluate \
-  --config /path/to/evaluate.yaml
+torchrun --nproc-per-node=4 --module ehr_state.training.post_training train \
+  --config /path/to/post_training.json
+python -m ehr_state.training.post_training evaluate \
+  --root /path/to/project --weights /path/to/run --checkpoint /path/to/checkpoint_best.pt \
+  --dataset ehrshot --output /path/to/results --model-name EHR-State
 ```
+
+Use `python -m ehr_state.training.post_training --help` for validation and shard merging. For PDS, pass the trial-specific SAE cache directory to `evaluate`.
 
 Preprocessing entry points live under `ehr_state.preprocessing`; run a module with `--help` for its input and output arguments. The packaged eICU CCS/GEM mapping tables live under `ehr_state/resources/eicu/`.
 

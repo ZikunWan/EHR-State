@@ -1,5 +1,4 @@
 import json
-import math
 import os
 import re
 from copy import deepcopy
@@ -7,10 +6,10 @@ from copy import deepcopy
 import numpy as np
 import pandas as pd
 import torch
+from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from ehr_state.datasets.cache import SourceDataset
-from ehr_state.datasets.renji.task_info import get_task_info
+from ehr_state.datasets.mimic_iv.dataset import EncodedTaskDataset
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
 
@@ -28,7 +27,7 @@ def _rank0_print(*args, **kwargs):
         print(*args, **kwargs)
 
 
-class RenjiDataset(SourceDataset):
+class RenjiDataset(Dataset):
     """
     Renji Pediatric Liver Transplant Dataset.
 
@@ -117,10 +116,21 @@ class RenjiDataset(SourceDataset):
 
     # Combined list of all prediction points (sorted by day)
     ALL_POINTS = ["day30", "day180"]
-    TASK_INFO = get_task_info()
+    # Prompt for historical day-30/day-180 sample indexes.
+    _WINDOW_TASK_INFO = {
+        "metric": "auroc",
+        "task_type": "binary_classification",
+        "instruction_template": "Based on the patient's clinical history up to {prediction_point}, predict whether {metric} will be abnormal in the next label window ({label_window}).",
+        "candidate_prompts": {
+            "no": "The future metric will not be abnormal in the label window.",
+            "yes": "The future metric will be abnormal in the label window.",
+        },
+    }
     TASK_ALL_METRICS = ALL_METRICS
     TASK_ALL_POINTS = ALL_POINTS
     TASK_PREDICTION_POINTS = PREDICTION_POINTS
+
+    from_cache = staticmethod(EncodedTaskDataset)
 
     def __init__(
         self,
@@ -158,7 +168,6 @@ class RenjiDataset(SourceDataset):
             else list(self.ALL_POINTS)
         )
         self.shuffle = shuffle
-        self.task_schema = get_task_info()
         self.task_name = task_name or (self.target_metrics[0] if self.target_metrics else None)
         if self.task_name not in self.ALL_METRICS:
             raise ValueError(
@@ -1273,7 +1282,7 @@ class RenjiDataset(SourceDataset):
 
         metric = sample["metric"]
         output_label = int(sample["label"])
-        task_info = deepcopy(self.task_schema["single_metric_prediction"])
+        task_info = deepcopy(self._WINDOW_TASK_INFO)
         instruction = task_info["instruction_template"].format(
             prediction_point=f"{readable_point} post-transplant",
             metric=metric,
@@ -1379,453 +1388,3 @@ class RenjiDataset(SourceDataset):
 
     def __len__(self):
         return len(self.samples)
-
-
-STAGE_SPECS = (
-    # Excluded from the benchmark at the user's request; retain for historical reference.
-    # {"stage_id": 0, "start_day": 0.0, "end_day": 31.0, "num_bins": 31},
-    {"stage_id": 1, "start_day": 31.0, "end_day": 181.0, "num_bins": 150},
-    {"stage_id": 2, "start_day": 181.0, "end_day": 366.0, "num_bins": 185},
-)
-MAX_SURVIVAL_BINS = 185
-DEATH_SURVIVAL_HORIZON_DAYS = 365
-DEATH_STAGE_SPECS = (
-    {
-        "stage_id": 0,
-        "start_day": 0.0,
-        "end_day": float(DEATH_SURVIVAL_HORIZON_DAYS),
-        "prediction_day": 0.0,
-        "num_bins": DEATH_SURVIVAL_HORIZON_DAYS,
-    },
-)
-MAX_DEATH_SURVIVAL_BINS = DEATH_SURVIVAL_HORIZON_DAYS
-
-
-def load_patient_subset(patient_subset_path):
-    if patient_subset_path is None:
-        return None
-    with open(patient_subset_path, encoding="utf-8") as file:
-        patient_files = json.load(file)
-    if not isinstance(patient_files, list):
-        raise ValueError("patient_subset_path must contain a JSON list")
-    return {
-        os.path.splitext(os.path.basename(str(patient_file)))[0] for patient_file in patient_files
-    }
-
-
-def build_survival_instruction(task_schema, sample):
-    stage_window = (
-        f"[{int(sample['stage_start_day'])}, {int(sample['stage_end_day'])}) days post-transplant"
-    )
-    instruction = task_schema["instruction_template"].format(
-        prediction_day=f"{sample['prediction_day']:g}",
-        stage_window=stage_window,
-    )
-    return instruction, stage_window
-
-
-def build_piecewise_survival_target(
-    time_to_event: float,
-    event_observed: bool,
-    num_bins: int,
-    max_bins: int = MAX_SURVIVAL_BINS,
-):
-    """Encode follow-up time using one-day intervals (k, k + 1]."""
-    if time_to_event < 0:
-        raise ValueError("time_to_event must be non-negative")
-    if not 0 < num_bins <= max_bins:
-        raise ValueError("num_bins must be in [1, max_bins]")
-
-    observed_time = min(float(time_to_event), float(num_bins))
-    bin_exposure = np.zeros(max_bins, dtype=np.float32)
-    event_bins = np.zeros(max_bins, dtype=np.float32)
-    stage_mask = np.zeros(max_bins, dtype=np.float32)
-    stage_mask[:num_bins] = 1.0
-
-    full_bins = min(int(math.floor(observed_time)), num_bins)
-    if full_bins:
-        bin_exposure[:full_bins] = 1.0
-    if full_bins < num_bins:
-        bin_exposure[full_bins] = observed_time - full_bins
-
-    if event_observed and 0.0 < observed_time <= num_bins:
-        event_bin = min(int(math.ceil(observed_time) - 1), num_bins - 1)
-        event_bins[event_bin] = 1.0
-
-    return bin_exposure, event_bins, stage_mask
-
-
-class RenjiTacrolimusSurvivalDataset(RenjiDataset):
-    """One time-to-event sample per patient and postoperative stage."""
-
-    STAGE_SPECS = STAGE_SPECS
-    MAX_SURVIVAL_BINS = MAX_SURVIVAL_BINS
-
-    def __init__(
-        self,
-        root_dir,
-        split="train",
-        max_samples=None,
-        shuffle=False,
-        patient_subset_path=None,
-        tte_index_dir=None,
-    ):
-        self.patient_subset_path = patient_subset_path
-        self.patient_subset = load_patient_subset(patient_subset_path)
-        self.tte_index_dir = tte_index_dir
-        self.root_dir = root_dir
-        self.split = split
-        self.max_samples = max_samples
-        self.target_metrics = None
-        self.target_prediction_points = []
-        self.active_points = []
-        self.shuffle = shuffle
-        self.task_schema = deepcopy(self.TASK_INFO)
-        self.followup_dir = os.path.join(self.root_dir, "follow_ups")
-        self.index_dir = os.path.join(self.root_dir, "index")
-        self.measurement_cache_dir = os.path.join(self.root_dir, "cache", "measurement_table")
-        self._init_configs()
-        self._load_auxiliary_data()
-        self._valid_followup_cache = {}
-        self.samples = self._build_index()
-
-    def _index_path(self):
-        index_dir = self.tte_index_dir or self.index_dir
-        return os.path.join(index_dir, self.split, "tacrolimus_abnormal_survival.csv")
-
-    def _load_index_rows(self):
-        index_path = self._index_path()
-        if not os.path.exists(index_path):
-            raise FileNotFoundError(
-                f"Tacrolimus TTE index not found: {index_path}. "
-                "Run `python -m ehr_state.preprocessing.renji.generate_tte_task_index` first."
-            )
-        _rank0_print(f"[{self.split}] Loading tacrolimus survival index: {index_path}")
-        index_df = pd.read_csv(index_path)
-        rows = index_df.to_dict(orient="records")
-        allowed_stages = {spec["stage_id"] for spec in self.STAGE_SPECS}
-        rows = [row for row in rows if int(row["stage_id"]) in allowed_stages]
-        if self.patient_subset is not None:
-            rows = [
-                row
-                for row in rows
-                if str(row.get("fname_key") or os.path.splitext(str(row.get("file_name")))[0])
-                in self.patient_subset
-            ]
-            _rank0_print(
-                f"[{self.split}] Patient subset filter: "
-                f"{len(rows)}/{len(index_df)} index rows retained "
-                f"from {self.patient_subset_path}"
-            )
-            if not rows:
-                raise ValueError(f"No {self.split} patients matched {self.patient_subset_path}")
-        return rows
-
-    def _build_index_from_rows(self, rows):
-        samples = []
-        for row in rows:
-            fname = str(row["file_name"])
-            fname_key = str(row.get("fname_key") or os.path.splitext(fname)[0])
-            if fname_key not in self.patient_info_map:
-                continue
-            time_to_event = float(row["time_to_event"])
-            event_observed = bool(int(row["event_observed"]))
-            num_bins = int(row["num_bins"])
-            exposure, event_bins, stage_mask = build_piecewise_survival_target(
-                time_to_event=time_to_event,
-                event_observed=event_observed,
-                num_bins=num_bins,
-            )
-            samples.append(
-                {
-                    "fname": fname,
-                    "fname_key": fname_key,
-                    "stage_id": int(row["stage_id"]),
-                    "stage_start_day": float(row["stage_start_day"]),
-                    "stage_end_day": float(row["stage_end_day"]),
-                    "num_bins": num_bins,
-                    "prediction_day": float(row["prediction_day"]),
-                    "cutoff_day": float(row["cutoff_day"]),
-                    "observed_day": float(row["observed_day"]),
-                    "time_to_event": time_to_event,
-                    "event_observed": event_observed,
-                    "stage_end_horizon": float(row["stage_end_horizon"]),
-                    "bin_exposure": exposure,
-                    "event_bins": event_bins,
-                    "stage_mask": stage_mask,
-                }
-            )
-        return samples
-
-    def _build_index(self):
-        index_rows = self._load_index_rows()
-        samples = self._build_index_from_rows(index_rows)
-        if self.max_samples and len(samples) > self.max_samples:
-            indices = np.random.choice(len(samples), self.max_samples, replace=False)
-            samples = [samples[index] for index in indices]
-        if self.shuffle:
-            np.random.shuffle(samples)
-
-        events = sum(sample["event_observed"] for sample in samples)
-        _rank0_print(
-            f"[{self.split}] Tacrolimus survival samples={len(samples)}, "
-            f"events={events}, censored={len(samples) - events}"
-        )
-        return samples
-
-    def __getitem__(self, idx):
-        sample = self.samples[idx]
-        df_followup = self._load_followup_data(sample)
-        fname_key = sample["fname_key"]
-        static_features = self._get_static_features(fname_key)
-        patient_info = self.patient_info_map[fname_key]
-        recipient_gender = patient_info["recipient_gender"]
-        gender = "M" if str(recipient_gender).upper() in {"M", "MALE", "男"} else "F"
-        dob = pd.to_datetime(patient_info["date_of_birth"], errors="coerce")
-        if df_followup.empty:
-            raise ValueError(f"No valid follow-up context for {fname_key}")
-
-        first_row = df_followup.iloc[0]
-        surgery_date = pd.to_datetime(first_row["报告日期"]) - pd.Timedelta(
-            days=float(first_row["术后天数"])
-        )
-        age_years = (pd.to_datetime(first_row["报告日期"]) - dob).days / 365.25
-        if not np.isfinite(age_years):
-            age_years = 0.0
-        age_years = max(0.0, age_years)
-        task_info = deepcopy(self.task_schema["tacrolimus_abnormal_survival"])
-        instruction, stage_window = build_survival_instruction(
-            task_info,
-            sample,
-        )
-        task_info.update(
-            {
-                "task": "tacrolimus_abnormal_survival",
-                "stage_id": sample["stage_id"],
-                "stage_window": stage_window,
-                "prediction_day": sample["prediction_day"],
-                "observed_day": sample["observed_day"],
-                "time_to_event": sample["time_to_event"],
-                "event_observed": sample["event_observed"],
-                "stage_end_horizon": sample["stage_end_horizon"],
-            }
-        )
-
-        final_table = self._cached_measurement_table(
-            [
-                "tacrolimus_survival",
-                sample["fname_key"],
-                sample["stage_id"],
-                sample["prediction_day"],
-                sample["observed_day"],
-            ],
-            static_features,
-            df_followup,
-            surgery_date,
-            age_years,
-            gender,
-        )
-        survival_metadata = np.zeros(self.MAX_SURVIVAL_BINS, dtype=np.float32)
-        survival_metadata[0] = sample["stage_end_horizon"]
-        survival_metadata[1] = sample["stage_id"]
-        labels = torch.tensor(
-            np.stack(
-                [
-                    sample["bin_exposure"],
-                    sample["event_bins"],
-                    sample["stage_mask"],
-                    survival_metadata,
-                ]
-            ),
-            dtype=torch.float32,
-        )
-        return {
-            "idx": idx,
-            "instruction": instruction,
-            "input": "",
-            "output": labels,
-            "stage_id": sample["stage_id"],
-            "task_info": task_info,
-            "measurement_table": final_table,
-        }
-
-
-class RenjiDeathSurvivalDataset(RenjiDataset):
-    """Death time-to-event samples at fixed postoperative prediction points."""
-
-    STAGE_SPECS = DEATH_STAGE_SPECS
-    MAX_SURVIVAL_BINS = MAX_DEATH_SURVIVAL_BINS
-
-    def __init__(
-        self,
-        root_dir,
-        split="train",
-        max_samples=None,
-        shuffle=False,
-        patient_subset_path=None,
-        tte_index_dir=None,
-    ):
-        self.patient_subset_path = patient_subset_path
-        self.patient_subset = load_patient_subset(patient_subset_path)
-        self.tte_index_dir = tte_index_dir
-        self.root_dir = root_dir
-        self.split = split
-        self.max_samples = max_samples
-        self.target_metrics = None
-        self.target_prediction_points = []
-        self.active_points = []
-        self.shuffle = shuffle
-        self.task_schema = deepcopy(self.TASK_INFO)
-        self.followup_dir = os.path.join(self.root_dir, "follow_ups")
-        self.index_dir = os.path.join(self.root_dir, "index")
-        self.measurement_cache_dir = os.path.join(self.root_dir, "cache", "measurement_table")
-        self._init_configs()
-        self._load_patient_info_data()
-        self._valid_followup_cache = {}
-        self.samples = self._build_index()
-
-    def _load_patient_info_data(self):
-        patient_info_path = os.path.join(
-            self.root_dir,
-            "患儿基本信息总表251023_含免疫事件.csv",
-        )
-        self.patient_info_df = pd.read_csv(patient_info_path, encoding="utf-8-sig")
-        self.patient_info_map = {}
-        for _, row in self.patient_info_df.iterrows():
-            key = os.path.splitext(str(row["file_name"]))[0]
-            self.patient_info_map[key] = row
-        _rank0_print(f"Loaded patient info: {len(self.patient_info_map)} patients")
-
-    def _index_path(self):
-        index_dir = self.tte_index_dir or self.index_dir
-        return os.path.join(index_dir, self.split, "death_survival.csv")
-
-    def _build_index(self):
-        index_path = self._index_path()
-        if not os.path.exists(index_path):
-            raise FileNotFoundError(
-                f"Death TTE index not found: {index_path}. "
-                "Run `python -m ehr_state.preprocessing.renji.generate_tte_task_index` first."
-            )
-        _rank0_print(f"[{self.split}] Loading death survival index: {index_path}")
-        index_df = pd.read_csv(index_path)
-        samples = []
-        rows = index_df.to_dict(orient="records")
-        if self.patient_subset is not None:
-            rows = [
-                row
-                for row in rows
-                if str(row.get("fname_key") or os.path.splitext(str(row.get("file_name")))[0])
-                in self.patient_subset
-            ]
-            _rank0_print(
-                f"[{self.split}] Patient subset filter: "
-                f"{len(rows)}/{len(index_df)} index rows retained "
-                f"from {self.patient_subset_path}"
-            )
-            if not rows:
-                raise ValueError(f"No {self.split} patients matched {self.patient_subset_path}")
-
-        for row in rows:
-            fname = str(row["file_name"])
-            fname_key = str(row.get("fname_key") or os.path.splitext(fname)[0])
-            if fname_key not in self.patient_info_map:
-                continue
-            samples.append(
-                {
-                    "fname": fname,
-                    "fname_key": fname_key,
-                    "stage_id": int(row["stage_id"]),
-                    "stage_start_day": float(row["stage_start_day"]),
-                    "stage_end_day": float(row["stage_end_day"]),
-                    "num_bins": int(row["num_bins"]),
-                    "prediction_day": float(row["prediction_day"]),
-                    "cutoff_day": float(row["cutoff_day"]),
-                    "observed_day": float(row["observed_day"]),
-                    "time_to_event": float(row["time_to_event"]),
-                    "event_observed": bool(int(row["event_observed"])),
-                    "stage_end_horizon": float(row["stage_end_horizon"]),
-                }
-            )
-
-        if self.max_samples and len(samples) > self.max_samples:
-            indices = np.random.choice(len(samples), self.max_samples, replace=False)
-            samples = [samples[index] for index in indices]
-        if self.shuffle:
-            np.random.shuffle(samples)
-
-        events = sum(sample["event_observed"] for sample in samples)
-        _rank0_print(
-            f"[{self.split}] Death survival samples={len(samples)}, events={events}, "
-            f"censored={len(samples) - events}"
-        )
-        return samples
-
-    def __getitem__(self, idx):
-        sample = self.samples[idx]
-        df_followup = self._load_followup_data(sample)
-        fname_key = sample["fname_key"]
-        static_features = self._get_static_features(fname_key)
-        patient_info = self.patient_info_map[fname_key]
-        recipient_gender = patient_info["recipient_gender"]
-        gender = "M" if str(recipient_gender).upper() in {"M", "MALE", "男"} else "F"
-        dob = pd.to_datetime(patient_info["date_of_birth"], errors="coerce")
-        if df_followup.empty:
-            raise ValueError(f"No valid follow-up context for {fname_key}")
-
-        first_row = df_followup.iloc[0]
-        surgery_date = pd.to_datetime(first_row["报告日期"]) - pd.Timedelta(
-            days=float(first_row["术后天数"])
-        )
-        age_years = (pd.to_datetime(first_row["报告日期"]) - dob).days / 365.25
-        if not np.isfinite(age_years):
-            age_years = 0.0
-        age_years = max(0.0, age_years)
-        task_info = deepcopy(self.task_schema["death_survival"])
-        instruction, stage_window = build_survival_instruction(
-            task_info,
-            sample,
-        )
-        task_info.update(
-            {
-                "task": "death_survival",
-                "stage_id": sample["stage_id"],
-                "stage_window": stage_window,
-                "prediction_day": sample["prediction_day"],
-                "observed_day": sample["observed_day"],
-                "time_to_event": sample["time_to_event"],
-                "event_observed": sample["event_observed"],
-                "stage_end_horizon": sample["stage_end_horizon"],
-            }
-        )
-
-        final_table = self._cached_measurement_table(
-            [
-                "death_survival",
-                sample["fname_key"],
-                sample["stage_id"],
-                sample["prediction_day"],
-                sample["observed_day"],
-            ],
-            static_features,
-            df_followup,
-            surgery_date,
-            age_years,
-            gender,
-        )
-        return {
-            "idx": idx,
-            "instruction": instruction,
-            "input": "",
-            "stage_id": sample["stage_id"],
-            "survival_target": {
-                "time_to_event": sample["time_to_event"],
-                "event_observed": sample["event_observed"],
-                "num_bins": sample["num_bins"],
-                "max_bins": self.MAX_SURVIVAL_BINS,
-                "stage_end_horizon": sample["stage_end_horizon"],
-                "stage_id": sample["stage_id"],
-            },
-            "task_info": task_info,
-            "measurement_table": final_table,
-        }

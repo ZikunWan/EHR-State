@@ -10,30 +10,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from ehr_state.preprocessing.eicu.diagnosis_mapping import (
-    add_diagnosis_labels,
-    create_diagnosis_mapping,
-    load_ccs_mapping,
-    load_icd10_to_icd9_mapping,
-)
+from ehr_state.datasets.eicu.task_info import TASK_INFO
 from ehr_state.preprocessing.eicu.lab_task_labels import add_lab_task_label
 
 logger = logging.getLogger(__name__)
 
-default_tasks = (
-    "mortality",
-    "long_term_mortality",
-    "readmission",
-    "los_3day",
-    "los_7day",
-    "final_acuity",
-    "imminent_discharge",
-    "diagnosis",
-    "creatinine",
-    "bilirubin",
-    "platelets",
-    "wbc",
-)
+default_tasks = tuple(TASK_INFO)
 
 
 def _parse_tasks(value: str) -> tuple[str, ...]:
@@ -44,16 +26,6 @@ def _parse_tasks(value: str) -> tuple[str, ...]:
     if not tasks:
         raise argparse.ArgumentTypeError("At least one task is required")
     return tasks
-
-
-def _raw_table_path(raw_dir: Path, table_name: str) -> Path:
-    compressed_path = raw_dir / f"{table_name}.csv.gz"
-    plain_path = raw_dir / f"{table_name}.csv"
-    if compressed_path.is_file():
-        return compressed_path
-    if plain_path.is_file():
-        return plain_path
-    raise FileNotFoundError(f"Required eICU table not found: {compressed_path} or {plain_path}")
 
 
 def _write_csv(frame: pd.DataFrame, path: Path) -> None:
@@ -94,8 +66,6 @@ def generate_task_labels(
     prediction_hours: int,
     long_term_prediction_hours: int,
     chunk_size: int,
-    ccs_path: Path | None,
-    gem_path: Path | None,
     output_dir: Path,
 ) -> pd.DataFrame:
     """Create labels without adding supervision-only rows to patient Timelines."""
@@ -172,16 +142,6 @@ def generate_task_labels(
         labeled["imminent_discharge"], categories = _encode_categories(values, "imminent_discharge")
         _write_classes(categories, output_dir / "imminent_discharge_classes.tsv")
 
-    if "diagnosis" in tasks:
-        diagnosis_path = _raw_table_path(raw_dir, "diagnosis")
-        diagnosis_frame = pd.read_csv(diagnosis_path, low_memory=False)
-        diagnosis_to_ccs = create_diagnosis_mapping(
-            diagnosis_frame,
-            load_ccs_mapping(ccs_path),
-            load_icd10_to_icd9_mapping(gem_path),
-        )
-        labeled = add_diagnosis_labels(labeled, diagnosis_frame, diagnosis_to_ccs)
-
     for task_name in ("creatinine", "bilirubin", "platelets", "wbc"):
         if task_name not in tasks:
             continue
@@ -201,9 +161,6 @@ def generate_task_labels(
     for task_name in tasks:
         if task_name in labeled:
             values = labeled[task_name]
-            if task_name == "diagnosis":
-                # Count each category in the multi-label diagnosis lists.
-                values = values.explode()
             logger.info("%s label counts: %s", task_name, values.value_counts().to_dict())
     return labeled
 
@@ -219,16 +176,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--prediction-hours", type=int, default=24)
     parser.add_argument("--long-term-prediction-hours", type=int, default=336)
     parser.add_argument("--chunk-size", type=int, default=500_000)
-    parser.add_argument(
-        "--ccs-path",
-        type=Path,
-        help="Optional CCS mapping override; the packaged resource is used by default.",
-    )
-    parser.add_argument(
-        "--gem-path",
-        type=Path,
-        help="Optional GEM mapping override; the packaged resource is used by default.",
-    )
     return parser.parse_args(argv)
 
 
@@ -254,8 +201,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         prediction_hours=args.prediction_hours,
         long_term_prediction_hours=args.long_term_prediction_hours,
         chunk_size=args.chunk_size,
-        ccs_path=args.ccs_path,
-        gem_path=args.gem_path,
         output_dir=args.output_path.parent,
     )
     _write_csv(labels, args.output_path)

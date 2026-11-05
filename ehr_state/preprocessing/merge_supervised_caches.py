@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from ehr_state.training.direct_cosine import digest
+from ehr_state.utils import sha256_file as digest
 
 
 def merge(sources, output):

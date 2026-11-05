@@ -4,27 +4,6 @@ import torch
 import torch.nn as nn
 
 
-class TimeEncoding(nn.Module):
-    def __init__(self, dim):
-        super().__init__()
-        self.dim = dim
-        self.register_buffer(
-            "div_term", torch.exp(torch.arange(0, dim, 2) * (-math.log(10000.0) / dim))
-        )
-
-    def forward(self, t):
-        """
-        t: [batch_size, seq_len] - absolute time or relative time
-        """
-        t = t.unsqueeze(-1)  # [batch_size, seq_len, 1]
-        div_term = self.div_term.to(t.device)
-
-        pe = torch.zeros(*t.shape[:2], self.dim, device=t.device, dtype=t.dtype)
-        pe[..., 0::2] = torch.sin(t * div_term)
-        pe[..., 1::2] = torch.cos(t * div_term)
-        return pe
-
-
 class PeriodicEmbeddingsLite(nn.Module):
     """PLR(lite) embeddings with per-(item, unit) trainable frequencies."""
 
@@ -41,9 +20,7 @@ class PeriodicEmbeddingsLite(nn.Module):
         self.n_frequencies = n_frequencies
         self.frequency_init_scale = frequency_init_scale
         self.register_buffer("feature_keys", torch.empty(0, dtype=torch.long))
-        self.frequencies = nn.Parameter(
-            torch.empty(1, n_frequencies, dtype=torch.float32)
-        )
+        self.frequencies = nn.Parameter(torch.empty(1, n_frequencies, dtype=torch.float32))
         self.linear = nn.Linear(2 * n_frequencies, d_embedding)
         self.set_feature_keys(feature_keys)
 
@@ -92,7 +69,7 @@ class PeriodicEmbeddingsLite(nn.Module):
 
 class EHREmbedding(nn.Module):
     """
-    Handles fusion of pre-computed Item, Value, Unit embeddings with Time encoding.
+    Fuse item, value, unit, and event type into one embedding per event.
     """
 
     def __init__(
@@ -104,7 +81,6 @@ class EHREmbedding(nn.Module):
         numeric_embedding_dim: int = 24,
         numeric_n_frequencies: int = 48,
         numeric_frequency_init_scale: float = 0.01,
-        use_time_encoding: bool = True,
     ):
         """
         Args:
@@ -116,7 +92,6 @@ class EHREmbedding(nn.Module):
         super().__init__()
         self.text_dim = text_dim
         self.dim = dim
-        self.use_time_encoding = use_time_encoding
 
         # Embedding Projection Layers
         self.item_proj = nn.Linear(text_dim, dim)
@@ -135,21 +110,16 @@ class EHREmbedding(nn.Module):
         )
         self.numeric_proj = nn.Linear(numeric_embedding_dim, dim)
 
-        # Time Encoding
-        self.time_enc = TimeEncoding(dim)
-
     def forward(
         self,
         item_emb: torch.Tensor,
         unit_emb: torch.Tensor,
         value_emb: torch.Tensor,
-        times: torch.Tensor,
         numeric_values: torch.Tensor,
         numeric_mask: torch.Tensor,
         numeric_feature_ids: torch.Tensor,
         type_ids: torch.Tensor | None = None,
         content_mask: torch.Tensor | None = None,
-        sequence_mask: torch.Tensor | None = None,
     ):
         """
         Forward pass with pre-computed embeddings.
@@ -158,14 +128,10 @@ class EHREmbedding(nn.Module):
             item_emb: [batch_size, seq_len, text_dim] - Pre-computed item embeddings
             unit_emb: [batch_size, seq_len, text_dim] - Pre-computed unit embeddings
             value_emb: [batch_size, seq_len, text_dim] - Pre-computed value text embeddings
-            times: [batch_size, seq_len] - Time values
             numeric_values: [batch_size, seq_len] - Numeric values (0 for non-numeric)
             numeric_mask: [batch_size, seq_len] - 1 for numeric, 0 for text
             type_ids: [batch_size, seq_len] - Type Category IDs (Optional)
-            content_mask: [batch_size, seq_len] - rows whose clinical content is
-                hidden while their time encoding is retained.
-            sequence_mask: [batch_size, seq_len] - real rows. This distinguishes
-                a valid event at relative time zero from padding.
+            content_mask: [batch_size, seq_len] - rows whose clinical content is hidden.
 
         Returns:
             embeddings: [batch_size, seq_len, dim]
@@ -201,10 +167,4 @@ class EHREmbedding(nn.Module):
         if content_mask is not None:
             event_emb = event_emb.masked_fill(content_mask.bool().unsqueeze(-1), 0.0)
 
-        # 5. Add Time Encoding
-        if not self.use_time_encoding:
-            return event_emb
-        time_emb = self.time_enc(times)
-        time_mask = sequence_mask if sequence_mask is not None else times != 0
-        time_mask = time_mask.unsqueeze(-1).to(time_emb.dtype)
-        return event_emb + time_emb * time_mask
+        return event_emb

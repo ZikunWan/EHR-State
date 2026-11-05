@@ -11,19 +11,11 @@ import numpy as np
 import pandas as pd
 import torch
 
+from ehr_state.datasets.renji.task_info import RECORD_TARGETS
 from ehr_state.preprocessing.embed_semantics import encode_texts
 from ehr_state.utils import sha256_file as digest
 
 DAY_NS = 86_400_000_000_000
-METRICS = {
-    "ALB": ("ALB", "albumin"), "ALP": ("ALP", "alkaline phosphatase"),
-    "CR": ("CR", "creatinine"), "Glucose": ("血糖", "glucose"),
-    "HB": ("HB", "hemoglobin"), "INR": ("INR", "international normalized ratio"),
-    "N_Percent": ("N(%)", "neutrophil percentage"), "PLT": ("PLT", "platelet count"),
-    "PT": ("PT", "prothrombin time"), "TP": ("TP", "total protein"),
-    "Uric_Acid": ("尿酸", "uric acid"), "WBC": ("WBC", "white blood cell count"),
-    "Tacrolimus_Conc": ("他克莫司浓度", "tacrolimus concentration"),
-}
 
 
 def daily_targets(frame):
@@ -33,7 +25,7 @@ def daily_targets(frame):
     days = pd.to_numeric(frame["术后天数"], errors="coerce")
     in_year = dates.notna() & days.between(0, 365, inclusive="both")
     audit["raw_rows_in_year"] = int(in_year.sum())
-    for task, (column, _) in enumerate(METRICS.values()):
+    for task, (column, _) in enumerate(RECORD_TARGETS.values()):
         if column not in frame or column + "_label" not in frame:
             continue
         label = pd.to_numeric(frame[column + "_label"], errors="coerce")
@@ -117,13 +109,13 @@ def build(args):
             print(json.dumps(dict(stage="patient_records", patients=sequence_index + 1,
                                    labels=sum(map(len, records.values())))), flush=True)
     task_specs, texts = [], {}
-    for key, (_, description) in METRICS.items():
+    for key, (_, description) in RECORD_TARGETS.items():
         keys = [f"renji:record_year1:{key}:{label}" for label in [0, 1]]
         phrases = [f"The next {description} measurement is within the reference range.",
                    f"The next {description} measurement is outside the reference range."]
         task_specs.append(dict(name=key, type="classification", binary=True, prototype_keys=keys,
                                label_texts=phrases, label_values=[0, 1], prediction_unit="patient-test-date"))
-        texts.update(zip(keys, phrases))
+        texts.update(zip(keys, phrases, strict=True))
     metadata = dict(payload["metadata"], task_specs=task_specs, candidate_vocab={},
                     task_protocol="record_year1_strict_before_target_date", postoperative_days=[0, 365],
                     label_meaning={"0": "within reference range", "1": "outside reference range"})
@@ -137,24 +129,24 @@ def build(args):
                   source_row="int32", source_row_count="int16")
     for split, rows in records.items():
         columns = {key: np.asarray([row[key] for row in rows], dtype=dtype) for key, dtype in dtypes.items()}
-        result[split] = dict(columns=columns, task_types=[0] * len(METRICS), task_output_counts=[2] * len(METRICS))
+        result[split] = dict(columns=columns, task_types=[0] * len(RECORD_TARGETS), task_output_counts=[2] * len(RECORD_TARGETS))
         unique = {(row["sequence_index"], row["target_time_ns"]) for row in rows}
         summary[split] = dict(labels=len(rows), unique_history_inputs=len(unique), patients=len({x[0] for x in unique}),
             tasks={key: dict(records=int((columns["task_id"] == i).sum()),
                             normal=int(((columns["task_id"] == i) & (columns["label"] == 0)).sum()),
                             abnormal=int(((columns["task_id"] == i) & (columns["label"] == 1)).sum()))
-                   for i, key in enumerate(METRICS)})
+                   for i, key in enumerate(RECORD_TARGETS)})
     torch.save(result, args.output / "downstream.pt")
     shutil.copyfile(args.source / "component_embeddings.pt", args.output / "component_embeddings.pt")
     vectors = encode_texts(list(texts.values()), str(args.text_model), device=torch.device(args.device), batch_size=32)
-    torch.save(dict(model_name_or_path=str(args.text_model), embeddings=dict(zip(texts, vectors))),
+    torch.save(dict(model_name_or_path=str(args.text_model), embeddings=dict(zip(texts, vectors, strict=True))),
                args.output / "semantic_embeddings.pt")
     (args.output / "prototype_texts.json").write_text(json.dumps(texts, indent=2) + "\n")
     manifest = dict(source=str(args.source), source_sha256={name: digest(args.source / name) for name in ["downstream.pt", "component_embeddings.pt"]},
                     fixed_split_sha256={p.name: digest(p) for p in args.splits.glob("*_renji.json")},
                     followup_sha256=raw_hashes, builder_sha256=digest(__file__))
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    ready = dict(tasks=len(METRICS), postoperative_days=[0, 365], summary=summary, audit=dict(audit),
+    ready = dict(tasks=len(RECORD_TARGETS), postoperative_days=[0, 365], summary=summary, audit=dict(audit),
                  source_sequence_patients=len(sequences), patient_splits_unchanged=True,
                  inputs="All history strictly before target calendar date, with exact exclusive prefix indices",
                  labels="Existing per-record doctor-supplied 0/1 labels; do not recompute reference limits",

@@ -1,11 +1,7 @@
 """Fixed held-out coverage of every SFT task, including both lab conditions."""
 import argparse
-import html
 import json
 import os
-import shutil
-import subprocess
-import sys
 import time
 from pathlib import Path
 
@@ -15,12 +11,20 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import roc_auc_score
 
+from ehr_state.datasets.pretraining.ntp import collate_sequences
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
+from ehr_state.models.predictor import SemanticSFT
 from ehr_state.preprocessing.build_lab_evaluation_cache import sample_rows
-from ehr_state.training.direct_cosine import digest, supervised_component_metadata, union_components
-from ehr_state.training.ntp import collate_sequences
-from ehr_state.training.supervised import Histories, SemanticSFT, collate, validation_records
-
+from ehr_state.training._runtime.frozen_model import (
+    supervised_component_metadata,
+    union_components,
+)
+from ehr_state.training._runtime.supervised import (
+    Histories,
+    collate,
+    validation_records,
+)
+from ehr_state.utils import sha256_file as digest
 
 BRANCHES=('clinical','action_response','state_transition')
 
@@ -256,111 +260,9 @@ def evaluate(args):
     print(json.dumps({k:v for k,v in summary.items() if k!='tasks'}),flush=True)
 
 
-def validation_log(value):
-    result={'checkpoint/step':value['step'],'validation/mean_auroc':value['mean_auroc'],
-            'validation/mean_task_loss':value['mean_task_loss']}
-    for group,metrics in value['groups'].items():
-        for name in ['mean_native_auroc','mean_normal_abnormal_auroc','mean_loss',
-                     'defined_native_auroc_tasks','tasks']:
-            if metrics.get(name) is not None:
-                result[f'validation/{group}/{name}']=metrics[name]
-    return result
-
-
-def queue(args):
-    source=json.loads((args.weights/'resolved_config.json').read_text())
-    training=source['output']
-    expected_hardware=subprocess.check_output(['nvidia-smi','--query-gpu=uuid','--format=csv,noheader'],text=True)
-    write(args.output/'status.json',dict(phase='waiting_for_training_completion',all_tasks=183))
-    while True:
-        completed=(Path(training)/'complete.json').exists()
-        apps=subprocess.check_output(['nvidia-smi','--query-compute-apps=pid','--format=csv,noheader,nounits'],text=True).strip()
-        if completed and not apps:break
-        time.sleep(30)
-    if subprocess.check_output(['nvidia-smi','--query-gpu=uuid','--format=csv,noheader'],text=True)!=expected_hardware:
-        raise ValueError('Huawei GPU identity changed')
-    checkpoints=sorted((args.weights/'checkpoints').glob('step_*/mp_rank_00_model_states.pt'))
-    if not checkpoints:raise ValueError('No saved validation checkpoints')
-    import wandb
-    wandb_directory=Path('/tmp/ehrstate_all_task_validation')/args.weights.name
-    wandb_directory.mkdir(parents=True,exist_ok=True)
-    run=wandb.init(project='ehr-training',entity='zackarywan-',name=args.run_name,
-        dir=str(wandb_directory),config=dict(tasks=183,conditions=337,validation=str(args.cache),
-        weights=str(args.weights),selection='183-task mean AUROC; conditions pooled within lab tasks',
-        cap_per_task_per_condition=json.loads((args.cache/'complete.json').read_text())['cap_per_task_per_condition']))
-    run.define_metric('validation/*',step_metric='checkpoint/step')
-    pending=list(checkpoints);running=[];results=[];ready_to_log={};published=0
-    ordered_steps=[int(p.parent.name.split('_')[-1]) for p in checkpoints]
-    while pending or running:
-        used={w['gpu'] for w in running}
-        for gpu in range(8):
-            if gpu in used or not pending:continue
-            checkpoint=pending.pop(0);step=int(checkpoint.parent.name.split('_')[-1])
-            out=args.output/f'step_{step:09d}'
-            command=[sys.executable,'-P','-u','-m','ehr_state.training.all_task_validation','--mode','evaluate',
-                '--root',str(args.root),'--weights',str(args.weights),'--checkpoint',str(checkpoint),
-                '--cache',str(args.cache),'--output',str(out),'--step',str(step)]
-            env=dict(os.environ,CUDA_VISIBLE_DEVICES=str(gpu),PYTHONSAFEPATH='1',PYTHONDONTWRITEBYTECODE='1')
-            with (args.output/f'step_{step:09d}.log').open('w') as log:
-                proc=subprocess.Popen(command,cwd=args.root/'code',env=env,stdout=log,stderr=subprocess.STDOUT)
-            args.children.append(proc)
-            running.append(dict(gpu=gpu,process=proc,step=step,output=out))
-        for worker in running[:]:
-            status=worker['process'].poll()
-            if status is None:continue
-            if status:raise RuntimeError(f'Full-task validation failed at {worker["step"]}')
-            value=json.loads((worker['output']/'metrics.json').read_text())
-            results.append(value);running.remove(worker);ready_to_log[value['step']]=value
-        while published<len(ordered_steps) and ordered_steps[published] in ready_to_log:
-            value=ready_to_log.pop(ordered_steps[published]);published+=1
-            run.log(validation_log(value))
-        write(args.output/'status.json',dict(phase='validating_all_checkpoints',completed=len(results),total=len(checkpoints)))
-        time.sleep(5)
-    results.sort(key=lambda v:v['step'])
-    # Recompute every summary from saved probabilities before selecting a model.
-    payload=torch.load(args.cache/'validation.pt',map_location='cpu',weights_only=False)
-    for result in results:
-        with np.load(args.output/f'step_{result["step"]:09d}'/'predictions.npz') as arrays:
-            np.testing.assert_array_equal(arrays['labels'],[r['label'] for r in payload['records']])
-            np.testing.assert_array_equal(arrays['task_ids'],[r['task_id'] for r in payload['records']])
-            np.testing.assert_array_equal(arrays['branches'],[r['branch'] for r in payload['records']])
-            recomputed=summarize(payload['records'],arrays['probabilities'],payload['task_specs'])
-        if recomputed['mean_auroc']!=result['mean_auroc']:raise ValueError('Metric verification failed')
-    best=max(results,key=lambda v:(v['mean_auroc'],-v['mean_task_loss']))
-    archive=args.weights/'attempts/clinical_only_selection';archive.mkdir(parents=True,exist_ok=True)
-    previous=args.weights/'checkpoint_best.pt'
-    if previous.exists():
-        shutil.copyfile(previous,archive/'checkpoint_best.pt')
-        if digest(previous)!=digest(archive/'checkpoint_best.pt'):raise ValueError('Original best backup failed')
-    state=torch.load(best['checkpoint'],map_location='cpu',weights_only=False)['module']
-    torch.save(dict(model=state,model_config=source['model'],step=best['step'],validation=best,
-                    selection='all 183 tasks on validation only'),previous)
-    write(args.weights/'best_selection.json',dict(selection='all 183 tasks on validation only',
-         validation_sha256=best['validation_sha256'],step=best['step'],mean_auroc=best['mean_auroc'],
-         previous_clinical_only_best=str(archive/'checkpoint_best.pt')))
-    write(args.output/'results.json',dict(checkpoints=results,best_step=best['step'],best_mean_auroc=best['mean_auroc']))
-    def table(headers,rows):
-        return '<table><tr>'+''.join('<th>'+html.escape(str(v))+'</th>' for v in headers)+'</tr>'+''.join('<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in row)+'</tr>' for row in rows)+'</table>'
-    fmt=lambda v:f'{v:.4f}' if v is not None else '缺类别'
-    curve=[[r['step'],fmt(r['mean_auroc']),fmt(r['mean_task_loss'])] for r in results]
-    rows=[]
-    for name,r in best['tasks'].items():
-        rows.append([name,r['n'],fmt(r['auroc']),*[fmt(r['conditions'][b]['auroc']) if b in r['conditions'] else '—' for b in BRANCHES]])
-    body='<!doctype html><meta charset="utf-8"><title>全任务验证</title><style>body{font:15px/1.6 system-ui;margin:24px;color:#223}table{border-collapse:collapse;margin:18px 0}td,th{padding:8px 12px;border:1px solid #ddd;text-align:left}th{background:#eef2f5}</style>'
-    body+=f'<h1>全任务验证：183项、337个任务与条件组合</h1><p>Best：第{best["step"]}步，183项任务平均AUROC：{best["mean_auroc"]:.4f}。</p>'
-    body+='<p>固定验证患者；每任务每条件最多128条，按类别比例与共享历史优先级抽样。未使用测试集选择模型。临床29项，action→state与state→state各154项；主指标在每个检验任务内合并两种条件，再对183项等权平均。多分类使用macro AUROC。单条件缺类别时明确标记，不删除任务。</p>'
-    body+=table(['Checkpoint step','183项平均AUROC','任务平均交叉熵'],curve)
-    body+='<h2>Best的全部任务</h2>'+table(['任务','记录','合并条件AUROC','临床条件','Action→state','State→state'],rows)
-    (args.output/'全任务验证.html').write_text(body)
-    write(args.output/'complete.json',dict(verified=True,checkpoints=len(results),task_count=183,
-         conditions=337,best_step=best['step'],best_checkpoint_sha256=digest(previous),wandb_url=run.url))
-    write(args.output/'status.json',dict(phase='complete',completed=True))
-    run.finish()
-
-
-def main():
+def main(argv: list[str] | None = None) -> None:
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--mode',choices=['prepare','evaluate','queue'],required=True)
+    p.add_argument('--mode',choices=['prepare','evaluate'],required=True)
     p.add_argument('--root',type=Path,required=True)
     p.add_argument('--weights',type=Path)
     p.add_argument('--checkpoint',type=Path)
@@ -371,16 +273,13 @@ def main():
     p.add_argument('--cap',type=int,default=128)
     p.add_argument('--max-events',type=int,default=32768)
     p.add_argument('--tokens-per-batch',type=int,default=131072)
-    p.add_argument('--run-name',default='60M-AllTasks-Val')
-    args=p.parse_args();args.children=[];torch.set_num_threads(2)
-    if args.output:args.output.mkdir(parents=True,exist_ok=True)
+    args = p.parse_args(argv)
+    torch.set_num_threads(2)
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
     try:
-        {'prepare':prepare,'evaluate':evaluate,'queue':queue}[args.mode](args)
+        {"prepare": prepare, "evaluate": evaluate}[args.mode](args)
     except Exception as error:
-        for process in args.children:
-            if process.poll() is None:process.terminate()
-        if args.output:write(args.output/'status.json',dict(phase='failed',error=repr(error)))
+        if args.output:
+            write(args.output / "status.json", dict(phase="failed", error=repr(error)))
         raise
-
-
-if __name__=='__main__':main()

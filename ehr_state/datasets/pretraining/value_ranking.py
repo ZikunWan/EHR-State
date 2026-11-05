@@ -6,7 +6,7 @@ import random
 import torch
 from torch.utils.data import Dataset
 
-from ehr_state.training.ntp import SEQUENCE_FIELDS, collate_sequences
+from ehr_state.datasets.pretraining.ntp import SEQUENCE_FIELDS
 
 
 class ContinuousRankingDataset(Dataset):
@@ -167,28 +167,6 @@ class ContinuousRankingDataset(Dataset):
         return {"samples": samples}
 
 
-def collate_ranking(groups: list[dict]) -> dict[str, torch.Tensor | int]:
-    samples = [sample for group in groups for sample in group["samples"]]
-    batch: dict[str, torch.Tensor | int] = collate_sequences(samples)
-    batch["query_item_ids"] = torch.tensor(
-        [sample["query_item_id"] for sample in samples], dtype=torch.long
-    )
-    batch["query_unit_ids"] = torch.tensor(
-        [sample["query_unit_id"] for sample in samples], dtype=torch.long
-    )
-    batch["query_times"] = torch.tensor(
-        [sample["query_time"] for sample in samples], dtype=torch.float32
-    )
-    batch["continuous_labels"] = torch.tensor(
-        [sample["continuous_label"] for sample in samples], dtype=torch.float32
-    )
-    batch["bin_labels"] = torch.tensor(
-        [sample["bin_label"] for sample in samples], dtype=torch.long
-    )
-    batch["group_count"] = len(groups)
-    return batch
-
-
 def collate_packed_ranking(groups: list[dict]) -> dict[str, torch.Tensor | int]:
     """Pack patient histories and append each ranking query to its own sequence."""
     samples = [sample for group in groups for sample in group["samples"]]
@@ -241,4 +219,4 @@ def collate_packed_ranking(groups: list[dict]) -> dict[str, torch.Tensor | int]:
     return batch
 
 
-__all__ = ["ContinuousRankingDataset", "collate_packed_ranking", "collate_ranking"]
+__all__ = ["ContinuousRankingDataset", "collate_packed_ranking"]

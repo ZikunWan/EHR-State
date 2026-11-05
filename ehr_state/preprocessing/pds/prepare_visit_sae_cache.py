@@ -100,7 +100,7 @@ def main():
     parser.add_argument("--sae-labels", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    from ehr_state.training.pretrain import load_component_embeddings
+    from ehr_state.training.pretraining import load_component_embeddings
 
     cache = torch.load(args.source_cache, map_location="cpu", weights_only=False)
     result, texts = build_cache(cache, read_rows(args.source_windows), read_rows(args.sae_labels))

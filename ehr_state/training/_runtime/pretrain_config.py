@@ -59,19 +59,14 @@ def resolve_runtime_config(config: dict) -> dict:
             raise ValueError(f"pretraining.{name} must be a finite number")
     if time_weight < 0 or time_scale <= 0:
         raise ValueError("Time-loss weight must be nonnegative and time scale positive")
-    ntp_mode = pretraining["ntp_mode"]
-    if ntp_mode not in {"masked_timepoint", "causal_window"}:
-        raise ValueError("pretraining.ntp_mode must be masked_timepoint or causal_window")
-    if time_weight and ntp_mode != "causal_window":
-        raise ValueError("Time prediction requires causal_window NTP without future-time input")
+    if pretraining["ntp_mode"] != "causal_window":
+        raise ValueError("pretraining.ntp_mode must be causal_window")
+    if pretraining.get("recent_events") is not None:
+        raise ValueError("Causal windows do not resample historical events")
     if training["batch_sampler"] not in {"token_budget", "fixed", "packed"}:
         raise ValueError("training.batch_sampler must be token_budget, fixed, or packed")
-    if training["batch_sampler"] in {"fixed", "packed"} and ntp_mode != "causal_window":
-        raise ValueError("Fixed and packed batches require causal_window NTP")
     if training["learning_rate_schedule_unit"] not in {"steps", "targets"}:
         raise ValueError("learning_rate_schedule_unit must be steps or targets")
-    if training["learning_rate_schedule_unit"] == "targets" and ntp_mode != "causal_window":
-        raise ValueError("Target-progress scheduling requires causal-window NTP")
     if not 0 <= training["learning_rate_warmup_fraction"] < 1:
         raise ValueError("learning_rate_warmup_fraction must be in [0, 1)")
     if not isinstance(epochs, (int, float)) or isinstance(epochs, bool) or epochs <= 0:
@@ -95,18 +90,14 @@ def resolve_runtime_config(config: dict) -> dict:
         value = training[key]
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f"training.{key} must be a positive integer")
-    targets = training["global_targets_per_step"]
-    if ntp_mode == "causal_window":
-        if targets is not None:
-            raise ValueError("Causal window batches require global_targets_per_step: null")
-    elif not isinstance(targets, int) or isinstance(targets, bool) or targets < 1:
-        raise ValueError("global_targets_per_step must be a positive integer")
+    if training["global_targets_per_step"] is not None:
+        raise ValueError("Causal window batches require global_targets_per_step: null")
     for key in ("workers", "seed", "learning_rate_warmup_steps", "learning_rate_schedule_start_step"):
         value = training[key]
         if not isinstance(value, int) or isinstance(value, bool) or value < 0:
             raise ValueError(f"training.{key} must be a nonnegative integer")
-    if training["learning_rate"] <= 0 or training["weight_decay"] < 0:
-        raise ValueError("learning_rate must be positive and weight_decay nonnegative")
+    if training["learning_rate"] <= 0:
+        raise ValueError("training.learning_rate must be positive")
     if not 0 <= training["learning_rate_warmup_start"] <= training["learning_rate"]:
         raise ValueError("learning_rate_warmup_start must be between zero and the peak learning rate")
     if training["learning_rate_schedule"] not in {"constant", "cosine", "linear", "warmup_constant_decay"}:
@@ -121,25 +112,20 @@ def resolve_runtime_config(config: dict) -> dict:
             raise ValueError("warmup_constant_decay requires DeepSpeed target-progress scheduling")
         if not 0 <= training["minimum_learning_rate"] <= training["learning_rate"]:
             raise ValueError("Minimum learning rate must lie between zero and peak")
-    if ntp_mode != "causal_window" and training["gradient_accumulation_steps"] != 1:
-        raise ValueError("Explicit accumulation is only supported for causal-window NTP")
     if "zero_stage" in training:
         raise ValueError("Use training.deepspeed.zero_optimization.stage, not zero_stage")
-    if training["backend"] == "deepspeed":
-        deepspeed_config(training, world_size=1)
     validation = {
         "enabled": True,
         "every_steps": 1000,
-        "max_targets": 4096,
         "max_windows": 128,
         "seed": 42,
         **config.get("validation", {}),
     }
     if not isinstance(validation["enabled"], bool):
         raise ValueError("validation.enabled must be a boolean")
-    for key in ("every_steps", "max_targets", "max_windows"):
+    for key in ("every_steps", "max_windows"):
         value = validation[key]
-        if key in {"max_targets", "max_windows"} and value is None:
+        if key == "max_windows" and value is None:
             continue
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             raise ValueError(f"validation.{key} must be a positive integer")

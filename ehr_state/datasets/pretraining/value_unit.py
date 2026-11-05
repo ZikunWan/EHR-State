@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import random
 import math
+import random
 
 import torch
 from torch.utils.data import Dataset

@@ -8,7 +8,7 @@ import numpy as np
 import pyarrow as pa
 import torch
 
-from ehr_state.datasets.cache import IndexedTimelineWindows, ParquetSequenceStore
+from ehr_state.datasets.mimic_iv.dataset import IndexedTimelineWindows, ParquetSequenceStore
 from ehr_state.utils import sha256_file
 
 

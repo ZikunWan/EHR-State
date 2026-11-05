@@ -7,14 +7,16 @@ import random
 import time
 import warnings
 from collections import defaultdict
-from functools import partial
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from ehr_state.datasets.cache import EncodedTaskDataset, ParquetSequenceStore
 from ehr_state.datasets.eicu.task_info import get_task_info
+from ehr_state.datasets.mimic_iv.dataset import EncodedTaskDataset, ParquetSequenceStore
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
 warnings.filterwarnings("ignore")
@@ -74,8 +76,44 @@ def read_eicu_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
     return sample
 
 
+def legacy_eicu_stay_positions(
+    root: Path, index: pd.DataFrame, segments: pd.DataFrame, *, split: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Map legacy ICU stay row positions to hospital sequence indices and age offsets."""
+    split_rows = index.loc[index["split"] == split]
+    parents = dict(zip(split_rows["sequence_id"], split_rows.index, strict=True))
+    stays = {
+        row.source_sequence_id.rsplit(":", 1)[-1]: (parents[row.sequence_id], float(row.base_days))
+        for row in segments.itertuples(index=False)
+        if row.source_sequence_id.startswith("eicu:stay:") and row.sequence_id in parents
+    }
+    base = root / "input/cache/timeline_mimic_iv_eicu"
+    legacy = base / "v5_diagnoses/legacy_eicu/sequence_index.csv"
+    if not legacy.exists():
+        legacy = base / "v2/ntp_adapter_age_days/sequence_index.csv"
+    old_stays = pd.read_csv(legacy, usecols=["stay_id"], dtype=str, keep_default_na=False)
+    positions = [stays.get(stay, (-1, np.nan)) for stay in old_stays["stay_id"]]
+    return (
+        np.asarray([position for position, _ in positions], dtype=np.int64),
+        np.asarray([age for _, age in positions], dtype=np.float64),
+    )
+
+
 class EICUDataset(Dataset):
-    from_cache = staticmethod(partial(EncodedTaskDataset, sequence_reader=read_eicu_sequence))
+    @staticmethod
+    def from_cache(
+        cache: Mapping | str | Path,
+        *,
+        split: str,
+        sequences: Sequence | str | Path | None = None,
+        max_events: int | None = None,
+        component_mapping: np.ndarray | None = None,
+    ) -> EncodedTaskDataset:
+        """Open encoded eICU task samples using the hospital history reader."""
+        return EncodedTaskDataset(
+            cache, split=split, sequences=sequences, max_events=max_events,
+            component_mapping=component_mapping, sequence_reader=read_eicu_sequence,
+        )
 
     def __init__(
         self,
@@ -122,10 +160,15 @@ class EICUDataset(Dataset):
         else:
             self.sample_info = list(sample_info)
 
-        if task_name is not None and task_name != "all":
-            self.sample_info = [
-                s for s in self.sample_info if s.get("task_name", s.get("task")) == task_name
-            ]
+        supported_tasks = self.task_schema.keys() | {"pretraining_context"}
+        if task_name not in {None, "all"}:
+            if task_name not in supported_tasks:
+                raise ValueError(f"Unsupported eICU task {task_name!r}")
+            supported_tasks = {task_name}
+        self.sample_info = [
+            sample for sample in self.sample_info
+            if sample.get("task_name", sample.get("task")) in supported_tasks
+        ]
 
         if self.use_table_length_cache and self.sample_info:
             self._ensure_table_lengths_cached()

@@ -18,14 +18,13 @@ import torch.distributed as dist
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from ehr_state.training.finite_auxiliary import finite_batch_due
-from ehr_state.training.generative import evaluate_generative
-from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
-from ehr_state.training.ntp_schedule import TargetCosineScheduler
-from ehr_state.training.pretrain_config import deepspeed_config, resume_signature
+from ehr_state.datasets.pretraining.generative import evaluate_generative
+from ehr_state.training._runtime.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
+from ehr_state.training._runtime.ntp_schedule import TargetCosineScheduler, finite_batch_due
+from ehr_state.training._runtime.pretrain_config import deepspeed_config, resume_signature
 from ehr_state.utils import sha256_file
 from ehr_state.utils.checkpoint import restore_deepspeed_buffers, save_model_safetensors
-from ehr_state.utils.token_budget import BatchPlan, TokenBudgetSampler
+from ehr_state.utils.token_budget import BatchPlan
 
 logger = logging.getLogger(__name__)
 
@@ -175,8 +174,6 @@ class ZeroNTPTrainer:
         generative_val_loader: DataLoader | None = None,
         auxiliary_loaders: dict[str, DataLoader] | None = None,
     ) -> None:
-        if not isinstance(loader.batch_sampler, TokenBudgetSampler):
-            raise TypeError("ZeRO NTP requires a TokenBudgetSampler")
         self.engine, self.loader = engine, loader
         self.val_loader = val_loader
         self.generative_val_loader = generative_val_loader
@@ -195,8 +192,6 @@ class ZeroNTPTrainer:
         self.auxiliary = None
         self.objective_schedule = ObjectiveSchedule(**config.get("objectives", {}))
         if auxiliary_loaders:
-            if set(auxiliary_loaders) - {"value_ranking", "value_unit", "generative"}:
-                raise ValueError("Unknown NTP-led auxiliary objective")
             self.auxiliary = JointTrainer(
                 engine, {"ntp": loader, **auxiliary_loaders}, engine.optimizer,
                 device=self.device, output_dir=self.output,
@@ -334,32 +329,17 @@ class ZeroNTPTrainer:
             desc="Validation",
             disable=self.rank != 0,
             dynamic_ncols=True,
-            total=(
-                self.val_loader.batch_sampler.updates_per_epoch
-                if self.config.get("pretraining", {}).get("ntp_mode") == "causal_window"
-                else None
-            ),
+            total=self.val_loader.batch_sampler.updates_per_epoch,
         ):
             batch.pop("batch_plan")
             batch = {key: value.to(self.device) for key, value in batch.items()}
             result = self.engine("ntp", batch)
-            if "next_event_ids" in batch:
-                metrics[0] += result["loss_sum"].double()
-                metrics[1] += result["target_count"]
-                metrics[2] += result["correct"]
-                sources += _source_metrics(batch, result, len(self.dataset_names))
-                if self.predict_time:
-                    timing += _timing_sums(result)
-                continue
-            weights = batch["target_weights"]
-            losses = torch.nn.functional.cross_entropy(
-                result["logits"].float(), batch["target_event_ids"], reduction="none"
-            )
-            metrics[0] += (losses * weights).sum().double()
-            metrics[1] += weights.sum()
-            metrics[2] += (
-                (result["logits"].argmax(-1) == batch["target_event_ids"]) * weights
-            ).sum()
+            metrics[0] += result["loss_sum"].double()
+            metrics[1] += result["target_count"]
+            metrics[2] += result["correct"]
+            sources += _source_metrics(batch, result, len(self.dataset_names))
+            if self.predict_time:
+                timing += _timing_sums(result)
         dist.all_reduce(metrics)
         if self.predict_time:
             dist.all_reduce(timing)
@@ -458,20 +438,9 @@ class ZeroNTPTrainer:
                 if not valid_loss.item():
                     raise FloatingPointError("Nonfinite NTP loss on at least one rank")
                 weights = batch["target_weights"]
-                causal = "next_event_ids" in batch
-                if causal:
-                    count = result["target_count"]
-                    loss_sum = result["loss_sum"]
-                    correct = result["correct"]
-                else:
-                    count = weights.sum()
-                    target_losses = torch.nn.functional.cross_entropy(
-                        result["logits"].float(), batch["target_event_ids"], reduction="none"
-                    )
-                    loss_sum = (target_losses * weights).sum()
-                    correct = (
-                        (result["logits"].argmax(-1) == batch["target_event_ids"]) * weights
-                    ).sum()
+                count = result["target_count"]
+                loss_sum = result["loss_sum"]
+                correct = result["correct"]
                 # ZeRO averages gradients across ranks. Weight by target count,
                 # not equally by micro-batch, so changing packing preserves CE.
                 loss = loss_sum * (
@@ -490,12 +459,9 @@ class ZeroNTPTrainer:
                     metrics[3] += batch["seq_mask"].numel()
                     metrics[4] += correct
                     metrics[5] += weights.sum()
-                    if causal:
-                        sources[self.rank] += _source_metrics(
-                            batch, result, len(self.dataset_names)
-                        )
-                        if self.predict_time:
-                            timing += _timing_sums(result)
+                    sources[self.rank] += _source_metrics(batch, result, len(self.dataset_names))
+                    if self.predict_time:
+                        timing += _timing_sums(result)
                 expected_micro += 1
                 if boundary:
                     break
@@ -692,8 +658,6 @@ def run_zero_ntp(
             saved = load_file(str(checkpoint), device="cpu")
             prefixes = ("encoder.", "component_embedding.", "ntp.", "generative_embedding.")
             names = {key for key in model.state_dict() if key.startswith(prefixes)}
-            if names - saved.keys():
-                raise ValueError("Initialization is missing encoder or NTP/time parameters")
             model.load_state_dict({key: saved[key] for key in names}, strict=False)
         else:
             saved = torch.load(
@@ -765,11 +729,7 @@ def run_zero_ntp(
         config=ds_config,
     )
     manifest = dict(
-        format=(
-            "ehr_state.zero_ntp.causal.v1"
-            if config.get("pretraining", {}).get("ntp_mode") == "causal_window"
-            else "ehr_state.zero_ntp.v2"
-        ),
+        format="ehr_state.zero_ntp.causal.v1",
         config=config,
         resume_signature=resume_signature(config, data_identity, world_size),
         data_identity=data_identity,

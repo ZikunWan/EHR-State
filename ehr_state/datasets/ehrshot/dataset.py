@@ -6,10 +6,11 @@ import warnings
 from collections import OrderedDict, defaultdict
 
 import pandas as pd
+from torch.utils.data import Dataset
 from tqdm import tqdm
 
-from ehr_state.datasets.cache import SourceDataset
 from ehr_state.datasets.ehrshot.task_info import get_task_info
+from ehr_state.datasets.mimic_iv.dataset import EncodedTaskDataset
 from ehr_state.preprocessing.ehrshot.generate_patient_ehr import (
     code_description,
     load_code_descriptions,
@@ -159,7 +160,9 @@ def _compute_ehrshot_table_length_worker(payload):
     return idx, cache_key, table_length
 
 
-class EHRSHOTDataset(SourceDataset):
+class EHRSHOTDataset(Dataset):
+    from_cache = staticmethod(EncodedTaskDataset)
+
     def __init__(
         self,
         root_dir=None,

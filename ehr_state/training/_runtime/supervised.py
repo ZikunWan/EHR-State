@@ -11,98 +11,42 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.distributed as dist
-import torch.nn.functional as F
 from safetensors.torch import load_file
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 
-from ehr_state.datasets.cache import (
+from ehr_state.datasets.mimic_iv.dataset import (
     IndexedTimelineWindows,
     ParquetSequenceStore,
 )
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
-from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
-from ehr_state.training.direct_cosine import exact_history, stratified_indices, union_components
+from ehr_state.models.predictor import SemanticSFT
+from ehr_state.training._runtime.frozen_model import (
+    exact_history,
+    stratified_indices,
+    union_components,
+)
 from ehr_state.utils import sha256_file
 from ehr_state.utils.checkpoint import save_model_safetensors
-
-
-def shared_history_loss(logits, labels, sample_ids, batch_size, transition=None, transition_weights=None):
-    losses = F.cross_entropy(logits.float(), labels.long(), reduction="none")
-    if transition is not None:
-        indices, before = transition
-        scores = logits[indices].float()
-        before_score = scores.gather(1, before[:, None]).squeeze(1)
-        same_class = torch.arange(scores.shape[1], device=scores.device) == before[:, None]
-        change_score = scores.masked_fill(same_class, -torch.inf).logsumexp(1) - before_score
-        changed = labels[indices] != before
-        unchanged_weight, changed_weight = transition_weights
-        weights = torch.where(changed, changed_weight, unchanged_weight)
-        auxiliary = F.binary_cross_entropy_with_logits(
-            change_score, changed.float(), weight=weights, reduction="none"
-        )
-        losses = losses.index_add(0, indices, auxiliary)
-    sums = losses.new_zeros(batch_size).scatter_add_(0, sample_ids, losses)
-    counts = losses.new_zeros(batch_size).scatter_add_(0, sample_ids, torch.ones_like(losses))
-    if (counts == 0).any():
-        raise ValueError("Every supervised history requires at least one target")
-    return (sums / counts).sum()
 
 
 def initialize_supervised_stage(model, checkpoint):
     """Warm-start a new objective, preserving the learned shared projection."""
     checkpoint = Path(checkpoint)
     values = json.loads(checkpoint.with_name("resolved_config.json").read_text())["model"]
-    for key in ("dim", "depth", "heads", "kv_heads", "position_encoding", "rope_base"):
+    for key in ("heads", "kv_heads", "position_encoding", "rope_base"):
         if values[key] != getattr(model.config, key):
             raise ValueError(f"Supervised initialization differs at {key}")
     state = load_file(str(checkpoint))
     projected = isinstance(model.state_projection, torch.nn.Linear)
-    has_projection = {"state_projection.weight", "state_projection.bias"} <= state.keys()
-    if projected != has_projection:
-        raise ValueError("Supervised initialization changes projection architecture")
     # Task IDs and their fixed semantic vectors must retain their meaning.
     for key in ("task_prototypes", "prototype_mask"):
         expected = getattr(model, key).detach().cpu()
-        if state[key].shape != expected.shape or not torch.equal(state[key], expected.to(state[key].dtype)):
+        if not torch.equal(state[key], expected.to(state[key].dtype)):
             raise ValueError(f"Supervised initialization changes {key}")
     model.load_state_dict(state, strict=True)
     return dict(path=str(checkpoint), sha256=sha256_file(checkpoint),
                 projection_restored=projected, optimizer="fresh for the new supervised stage")
-
-
-class SemanticSFT(PrecomputedEmbeddingAdapter):
-    def __init__(self, config, embeddings, prototypes, mask, use_state_projection=True):
-        super().__init__(config, embeddings)
-        self.config.use_state_projection = bool(use_state_projection)
-        if not use_state_projection and config.dim != prototypes.shape[-1]:
-            raise ValueError("Direct semantic scoring requires equal state and label dimensions")
-        self.state_projection = torch.nn.Linear(config.dim, prototypes.shape[-1]) if use_state_projection else torch.nn.Identity()
-        if use_state_projection:
-            with torch.no_grad():
-                self.state_projection.weight.copy_(torch.eye(config.dim))
-                self.state_projection.bias.zero_()
-        self.register_buffer("task_prototypes", F.normalize(prototypes.float(), dim=-1))
-        self.register_buffer("prototype_mask", mask)
-
-    def forward(self, batch):
-        # DeepSpeed controls its outer forward autocast context. Re-enter it
-        # here so the FP32 numeric inputs can feed BF16 PLR projection weights.
-        with torch.autocast(device_type=batch['times'].device.type,dtype=torch.bfloat16,enabled=batch['times'].is_cuda):
-            return self._forward_supervised(batch)
-
-    def _forward_supervised(self, batch):
-        states = self.pooled(batch)
-        projected = F.normalize(self.state_projection(states).float(), dim=-1)
-        rows, tasks = batch["sample_ids"], batch["task_ids"]
-        logits = torch.einsum("bd,bkd->bk", projected[rows], self.task_prototypes[tasks]) / 0.07
-        logits = logits.masked_fill(~self.prototype_mask[tasks], -torch.inf)
-        transition = None
-        if "transition_rows" in batch:
-            transition = batch["transition_rows"], batch["transition_pre_classes"]
-        total = shared_history_loss(logits, batch["labels"], rows, len(states),
-                                    transition, getattr(self, "transition_weights", None))
-        return dict(loss_sum=total, logits=logits)
 
 
 def collate(samples):
@@ -180,9 +124,14 @@ class Histories(Dataset):
             self.to_train = np.full(len(source), -1, dtype=np.int32)
             mask = source.index.split.eq("train").to_numpy()
             self.to_train[mask] = np.arange(mask.sum())
-            self.native_index_path=Path(os.environ.get('EHR_SFT_NATIVE_INDEX',root / "input/cache/posttraining/native_indexed_200k"))
-            if (self.native_index_path/'verified.json').exists():
-                self.native_indexed=IndexedTimelineWindows(self.native_index_path,source_directory=self.native.directory,expected_identity=self.native.cache_identity)
+            native_index_path = Path(os.environ.get(
+                "EHR_SFT_NATIVE_INDEX", root / "input/cache/posttraining/native_indexed_200k"
+            ))
+            if (native_index_path / "verified.json").exists():
+                self.native_indexed = IndexedTimelineWindows(
+                    native_index_path, source_directory=self.native.directory,
+                    expected_identity=self.native.cache_identity,
+                )
             self.inputs = dict(np.load(cache / "inputs.npz"))
             self.labels = dict(np.load(cache / "labels.npz"))
             self.transition_classes = None
@@ -213,16 +162,19 @@ class Histories(Dataset):
                 sequence = int(self.to_train[sequence])
                 if sequence < 0:
                     raise ValueError("Training history belongs to a held-out patient")
-            if source_id and backend is None:
-                if (self.native_index_path/'verified.json').exists():
-                    self.native_indexed=IndexedTimelineWindows(self.native_index_path,source_directory=self.native.directory,expected_identity=self.native.cache_identity)
-                    backend=self.native_indexed
-                else:
-                    original=self.native[sequence]
-                    if cutoff>len(original['event_ids']):raise ValueError('Native prefix exceeds patient history')
-                    sample={key:np.asarray(original[key])[max(0,cutoff-self.max_events):cutoff] for key in ['event_ids','item_ids','unit_ids','value_text_ids','times','numeric_values','numeric_mask','type_ids']}
-            if backend is not None:
-                sample = backend.get_window(sequence,max(0,cutoff-self.max_events),cutoff)
+            if backend is None:
+                original = self.native[sequence]
+                if cutoff > len(original["event_ids"]):
+                    raise ValueError("Native prefix exceeds patient history")
+                sample = {
+                    key: np.asarray(original[key])[max(0, cutoff - self.max_events):cutoff]
+                    for key in (
+                        "event_ids", "item_ids", "unit_ids", "value_text_ids", "times",
+                        "numeric_values", "numeric_mask", "type_ids",
+                    )
+                }
+            else:
+                sample = backend.get_window(sequence, max(0, cutoff - self.max_events), cutoff)
             start = int(self.inputs["label_start"][index])
             count = int(self.inputs["label_count"][index])
             task_ids,labels = self.labels["task_id"][start:start+count],self.labels["label"][start:start+count]
@@ -236,20 +188,17 @@ class Histories(Dataset):
 
 
 def validation_records(root, specs, limit=128):
+    from ehr_state.datasets.eicu.dataset import legacy_eicu_stay_positions
+
     base = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu"
     index = pd.read_csv(base / "sequence_index.csv",dtype=str,keep_default_na=False)
     segments = pd.read_csv(base / "segments.csv",dtype=str,keep_default_na=False)
-    parent = dict(zip(index.sequence_id,index.index))
-    stays = {r.source_sequence_id.split(":")[-1]:(parent[r.sequence_id],float(r.base_days)) for r in segments.itertuples() if r.source_sequence_id.startswith("eicu:stay:") and index.iloc[parent[r.sequence_id]].split=="val"}
+    eicu_positions, eicu_age_days = legacy_eicu_stay_positions(root, index, segments, split="val")
     rng = np.random.default_rng(42)
     result=[]
     for ds,cache_name in [("mimic_iv","ehr_bench"),("eicu","genhpf")]:
         payload=torch.load(root/"input/cache"/cache_name/"downstream_age_days.pt",map_location="cpu",weights_only=False)
         columns=payload["validation"]["columns"]
-        index_path = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/legacy_eicu/sequence_index.csv"
-        if not index_path.exists():
-            index_path = root / "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_age_days/sequence_index.csv"
-        native_index = pd.read_csv(index_path, dtype=str, keep_default_na=False) if ds == "eicu" else None
         for old_id,spec in enumerate(payload["metadata"]["task_specs"]):
             match=next((s for s in specs if s.get("dataset")==ds and s["name"]==spec["name"]),None)
             if match is None:continue
@@ -263,9 +212,13 @@ def validation_records(root, specs, limit=128):
                     for key in ("input_idx_ranges","event_ranges"):
                         if key in columns:row[key]=str(columns[key][i])
                 else:
-                    entry=stays.get(native_index.iloc[old_seq].stay_id)
-                    if entry is None:continue
-                    row.update(sequence_index=entry[0],cutoff_age=entry[1]+float(columns["cutoff_hours"][i])/24)
+                    sequence_index = int(eicu_positions[old_seq])
+                    if sequence_index < 0:
+                        continue
+                    row.update(
+                        sequence_index=sequence_index,
+                        cutoff_age=float(eicu_age_days[old_seq]) + float(columns["cutoff_hours"][i]) / 24,
+                    )
                 result.append(row)
     return result
 
@@ -290,16 +243,16 @@ def run(args):
     values.update(text_dim=768,numeric_feature_keys=source["metadata"]["numeric_feature_keys"],max_sequence_length=max_events)
     model=SemanticSFT(EHREncoderConfig(**values),matrix,proto,mask,
                       use_state_projection=bool(config.get("use_state_projection",True)))
-    expected=model.state_dict();loaded={k:v for k,v in state.items() if k.startswith("encoder.")}
-    if any(k not in loaded or loaded[k].shape!=v.shape for k,v in expected.items() if k.startswith("encoder.")):raise ValueError("Pretrained encoder mismatch")
-    model.load_state_dict(loaded,strict=False)
+    loaded = {key: value for key, value in model.state_dict().items() if not key.startswith("encoder.")}
+    loaded.update((key, value) for key, value in state.items() if key.startswith("encoder."))
+    model.load_state_dict(loaded, strict=True)
     initialization = initialize_supervised_stage(model, config["initial_supervised_checkpoint"]) if config.get("initial_supervised_checkpoint") else None
     model.encoder.activation_checkpointing=bool(config.get("activation_checkpointing",True))
     if rank==0:
         frozen_heads={k:v for k,v in state.items() if k.startswith(("ntp.","value_ranking.","value_unit."))}
         save_model_safetensors(frozen_heads,output/"frozen_pretraining_heads.safetensors")
         (output/"generation_heads.json").write_text(json.dumps(dict(source=config["pretrained_checkpoint"],sha256=sha256_file(output/"frozen_pretraining_heads.safetensors"),usage="Merge these frozen heads with the supervised encoder for trajectory generation"),indent=2))
-    del state,source,native,matrix,loaded,expected
+    del state,source,native,matrix,loaded
     transition_classes = config.get("transition_classes")
     if transition_classes is not None:
         model.transition_weights = tuple(config["transition_weights"])
@@ -399,8 +352,5 @@ def run(args):
     dist.barrier();dist.destroy_process_group()
 
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);p.add_argument('--max-steps',type=int,default=0);p.add_argument('--local_rank',type=int,default=0);run(p.parse_args())
-
-
-if __name__=='__main__':main()
+def main(argv: list[str] | None = None) -> None:
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--config',type=Path,required=True);p.add_argument('--max-steps',type=int,default=0);p.add_argument('--local_rank',type=int,default=0);run(p.parse_args(argv))

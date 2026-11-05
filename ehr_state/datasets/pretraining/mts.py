@@ -8,13 +8,46 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset, Sampler
 
-from ehr_state.models.objectives import (
-    TASK_CANDIDATE_DIAGNOSIS,
-    TASK_CLASSIFICATION,
-    TASK_MULTILABEL,
-    TASK_TTE,
-)
-from ehr_state.training.ntp import SEQUENCE_FIELDS, collate_sequences
+from ehr_state.datasets.pretraining.ntp import SEQUENCE_FIELDS, collate_sequences
+from ehr_state.models.objectives import TASK_CLASSIFICATION
+
+
+def active_task_ids(metadata: dict, task_name: str | None = None) -> list[int]:
+    """Select current tasks without renumbering IDs stored in legacy caches."""
+    selected = []
+    for task_id, spec in enumerate(metadata["task_specs"]):
+        name = spec.get("name")
+        if task_name and name != task_name:
+            continue
+        if spec["type"] != "classification":
+            continue
+        if name in {"eicu_diagnosis", "severe_outcome", "adverse_event_next_visit"}:
+            continue
+        if name == "diagnosis" and (
+            metadata.get("benchmark") == "genhpf" or spec.get("dataset") == "eicu"
+        ):
+            continue
+        selected.append(task_id)
+    if not selected:
+        raise ValueError(f"No active task matches {task_name!r}" if task_name else "No active tasks")
+    return selected
+
+
+def select_task_records(
+    records: dict | list[dict], task_ids: list[int], task_count: int
+) -> dict | list[dict]:
+    """Filter sample rows while preserving task metadata and label IDs."""
+    if len(task_ids) == task_count:
+        return records
+    if isinstance(records, list):
+        allowed = set(task_ids)
+        return [record for record in records if record["task_id"] in allowed]
+    columns = records["columns"]
+    selected = np.isin(columns["task_id"], task_ids)
+    return {
+        **records,
+        "columns": {name: np.asarray(values)[selected] for name, values in columns.items()},
+    }
 
 
 def event_thinning_indices(
@@ -92,11 +125,6 @@ class MTSDataset(Dataset):
         record = {name: values[index] for name, values in columns.items()}
         record["sequence_index"] = int(record["sequence_index"])
         record["task_id"] = int(record["task_id"])
-        task_type = int(self.records["task_types"][record["task_id"]])
-        if task_type == TASK_MULTILABEL:
-            width = int(self.records["task_output_counts"][record["task_id"]])
-            mask = int(record.pop("multilabel_mask"))
-            record["multilabel_targets"] = [float(mask >> bit & 1) for bit in range(width)]
         return record
 
     def _sequence(self, record: dict) -> dict:
@@ -192,11 +220,7 @@ class MTSDataset(Dataset):
         sample = {field: [sequence[field][row] for row in retained] for field in SEQUENCE_FIELDS}
         sample.update(
             task_id=int(record["task_id"]),
-            label=float(record.get("label", 0.0)),
-            event_observed=float(record.get("event_observed", 0.0)),
-            multilabel_targets=list(record.get("multilabel_targets", [])),
-            candidate_ids=list(record.get("candidate_ids", [])),
-            candidate_labels=list(record.get("candidate_labels", [])),
+            label=float(record["label"]),
         )
         return sample
 
@@ -286,39 +310,10 @@ class TaskBalancedBatchSampler(Sampler[list[int]]):
         return iter(self.batches[self.rank :: self.world_size])
 
 
-def _pad_rows(rows: list[list], *, dtype: torch.dtype) -> tuple[torch.Tensor, torch.Tensor]:
-    width = max(1, max(map(len, rows), default=0))
-    values = torch.zeros(len(rows), width, dtype=dtype)
-    mask = torch.zeros(len(rows), width, dtype=torch.bool)
-    for index, row in enumerate(rows):
-        current = torch.as_tensor(row, dtype=dtype)
-        values[index, : current.numel()] = current
-        mask[index, : current.numel()] = True
-    return values, mask
-
-
 def collate_mts(samples: list[dict]) -> dict[str, torch.Tensor]:
     batch = collate_sequences(samples)
     batch["task_ids"] = torch.tensor([sample["task_id"] for sample in samples])
     batch["labels"] = torch.tensor([sample["label"] for sample in samples], dtype=torch.float32)
-    batch["event_observed"] = torch.tensor(
-        [sample["event_observed"] for sample in samples], dtype=torch.float32
-    )
-    multilabel, _ = _pad_rows(
-        [sample["multilabel_targets"] for sample in samples], dtype=torch.float32
-    )
-    candidates, candidate_mask = _pad_rows(
-        [sample["candidate_ids"] for sample in samples], dtype=torch.long
-    )
-    candidate_labels, _ = _pad_rows(
-        [sample["candidate_labels"] for sample in samples], dtype=torch.float32
-    )
-    batch.update(
-        multilabel_targets=multilabel,
-        candidate_ids=candidates,
-        candidate_mask=candidate_mask,
-        candidate_labels=candidate_labels,
-    )
     return batch
 
 
@@ -344,24 +339,6 @@ def collate_packed_mts(samples: list[dict]) -> dict[str, torch.Tensor]:
     batch["labels"] = torch.tensor(
         [sample["label"] for sample in samples], dtype=torch.float32
     )
-    batch["event_observed"] = torch.tensor(
-        [sample["event_observed"] for sample in samples], dtype=torch.float32
-    )
-    multilabel, _ = _pad_rows(
-        [sample["multilabel_targets"] for sample in samples], dtype=torch.float32
-    )
-    candidates, candidate_mask = _pad_rows(
-        [sample["candidate_ids"] for sample in samples], dtype=torch.long
-    )
-    candidate_labels, _ = _pad_rows(
-        [sample["candidate_labels"] for sample in samples], dtype=torch.float32
-    )
-    batch.update(
-        multilabel_targets=multilabel,
-        candidate_ids=candidates,
-        candidate_mask=candidate_mask,
-        candidate_labels=candidate_labels,
-    )
     return batch
 
 
@@ -370,8 +347,6 @@ def build_prototype_bank(
     semantic_embeddings: dict[str, torch.Tensor],
 ) -> tuple[torch.Tensor, torch.Tensor, list[int], list[int]]:
     """Build a padded frozen prototype bank from explicit task specifications."""
-    if not semantic_embeddings:
-        raise ValueError("semantic_embeddings cannot be empty")
     semantic_dim = int(next(iter(semantic_embeddings.values())).numel())
     keys_by_task = [list(spec.get("prototype_keys", [])) for spec in task_specs]
     width = max(1, max(map(len, keys_by_task), default=0))
@@ -379,22 +354,16 @@ def build_prototype_bank(
     mask = torch.zeros(len(task_specs), width, dtype=torch.bool)
     task_types = []
     output_counts = []
-    type_ids = {
-        "classification": TASK_CLASSIFICATION,
-        "multilabel": TASK_MULTILABEL,
-        "tte": TASK_TTE,
-        "candidate_diagnosis": TASK_CANDIDATE_DIAGNOSIS,
-    }
     for task_id, (spec, keys) in enumerate(zip(task_specs, keys_by_task, strict=True)):
-        task_type = str(spec["type"])
-        if task_type not in type_ids:
-            raise ValueError(f"Unknown MTS task type: {task_type}")
-        if task_type != "candidate_diagnosis" and not keys:
+        if spec["type"] != "classification":
+            # Keep historical task IDs and buffer dimensions for checkpoint loading.
+            task_types.append(-1)
+            output_counts.append(1)
+            continue
+        if not keys:
             raise ValueError(f"MTS task {spec.get('name', task_id)} has no prototypes")
-        task_types.append(type_ids[task_type])
-        output_counts.append(
-            int(spec.get("num_bins", len(keys))) if task_type == "tte" else max(1, len(keys))
-        )
+        task_types.append(TASK_CLASSIFICATION)
+        output_counts.append(len(keys))
         for label_id, key in enumerate(keys):
             if key not in semantic_embeddings:
                 raise KeyError(f"Missing semantic prototype: {key}")
@@ -403,31 +372,9 @@ def build_prototype_bank(
     return prototypes, mask, task_types, output_counts
 
 
-def build_candidate_bank(
-    candidate_vocab: dict[str, int],
-    semantic_embeddings: dict[str, torch.Tensor],
-) -> torch.Tensor | None:
-    """Build frozen diagnosis prototypes without using the Timeline vocabulary."""
-    if not candidate_vocab:
-        return None
-    semantic_dim = int(next(iter(semantic_embeddings.values())).numel())
-    candidate_bank = torch.zeros(max(map(int, candidate_vocab.values())) + 1, semantic_dim)
-    missing = []
-    for key, candidate_id in candidate_vocab.items():
-        embedding = semantic_embeddings.get(key)
-        if embedding is None:
-            missing.append(key)
-            continue
-        candidate_bank[int(candidate_id)] = embedding.float()
-    if missing:
-        raise KeyError(f"Missing {len(missing)} candidate diagnosis prototypes: {missing[:5]}")
-    return candidate_bank
-
-
 __all__ = [
     "MTSDataset",
     "TaskBalancedBatchSampler",
-    "build_candidate_bank",
     "build_prototype_bank",
     "collate_mts",
     "collate_packed_mts",

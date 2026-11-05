@@ -14,7 +14,7 @@ class EHREncoderConfig(PretrainedConfig):
         mlp_dim: int = 3072,
         dropout: float = 0.0,
         max_sequence_length: int | None = 4096,
-        position_encoding: str = "time_sinusoidal",
+        position_encoding: str = "age_rope",
         rope_base: float = 10000.0,
         numeric_feature_keys: list[int] | None = None,
         numeric_embedding_dim: int = 24,
@@ -36,7 +36,7 @@ class EHREncoderConfig(PretrainedConfig):
         self.mlp_dim = mlp_dim
         self.dropout = dropout
         self.max_sequence_length = max_sequence_length
-        if position_encoding not in {"time_sinusoidal", "age_rope"}:
+        if position_encoding != "age_rope":
             raise ValueError(f"Unsupported position encoding: {position_encoding}")
         if rope_base <= 0:
             raise ValueError("rope_base must be positive")
