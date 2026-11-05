@@ -112,7 +112,7 @@ class ContinuousRankingDataset(Dataset):
         dataset.seed = int(seed)
         dataset.epoch = 0
         dataset.prepared_groups = payload["groups"]
-        dataset.groups_per_query = int(payload.get("groups_per_query", 1))
+        dataset.groups_per_query = int(payload["groups_per_query"])
         dataset.queries = list(range(len(dataset.prepared_groups)))
         return dataset
 

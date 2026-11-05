@@ -55,13 +55,6 @@ class CausalWindowDataset(Dataset):
         starts = np.repeat(ends - counts, counts)
         self.offsets = (np.arange(len(self.rows)) - starts) * max_events
         self.lengths = np.minimum(max_events, lengths[self.rows] - self.offsets - 1)
-        sources = (
-            sequences.index["dataset"].to_numpy()
-            if isinstance(sequences, ParquetSequenceStore)
-            else np.asarray([row.get("dataset", "unknown") for row in sequences])
-        )
-        self.dataset_names = sorted(set(sources.tolist()))
-        self.dataset_ids = np.searchsorted(self.dataset_names, sources)[self.rows]
         if not len(self.rows):
             raise ValueError("No adjacent event pairs found")
 
@@ -87,7 +80,6 @@ class CausalWindowDataset(Dataset):
         if not np.isfinite(intervals).all() or (intervals < 0).any():
             raise ValueError("Next-event intervals must be finite and nonnegative")
         result["next_delta_times"] = intervals
-        result["dataset_id"] = int(self.dataset_ids[index])
         return result
 
 
@@ -101,16 +93,11 @@ def _aligned_targets(batch: list[dict], field: str, dtype: torch.dtype) -> list[
     return targets
 
 
-def _batch_plan(batch: list[dict]) -> dict[str, torch.Tensor]:
+def _batch_plan(batch: list[dict]) -> torch.Tensor:
     plan = batch[0]["batch_plan"]
     if any(sample["batch_plan"] != plan for sample in batch[1:]):
         raise ValueError("A batch must belong to one planned micro-batch")
-    return {
-        "batch_plan": torch.tensor(plan, dtype=torch.long),
-        "target_weights": torch.tensor(
-            [sample["target_weight"] for sample in batch], dtype=torch.float32
-        ),
-    }
+    return torch.tensor(plan, dtype=torch.long)
 
 
 def collate_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
@@ -132,12 +119,10 @@ def collate_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
             values[row, : sample_values.numel()] = sample_values
         result[field] = values
     result["seq_mask"] = result["event_ids"].ne(0)
-    if "dataset_id" in batch[0]:
-        result["dataset_ids"] = torch.tensor([sample["dataset_id"] for sample in batch])
     if "next_event_ids" in batch[0]:
         labels = torch.full((len(batch), max_length), -100, dtype=torch.long)
         for row, values in enumerate(_aligned_targets(batch, "next_event_ids", torch.long)):
-            if batch[row].get("target_weight", 1.0):
+            if "batch_plan" not in batch[row] or batch[row]["target_weight"]:
                 labels[row, : len(values)] = values
         result["next_event_ids"] = labels
         if "next_delta_times" in batch[0]:
@@ -147,7 +132,7 @@ def collate_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
                 intervals[row, : len(values)] = values
             result["next_delta_times"] = intervals
     if "batch_plan" in batch[0]:
-        result.update(_batch_plan(batch))
+        result["batch_plan"] = _batch_plan(batch)
     return result
 
 
@@ -166,27 +151,20 @@ def collate_packed_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
             [torch.as_tensor(sample[field], dtype=torch.float32) for sample in batch]
         ).unsqueeze(0)
     result["seq_mask"] = torch.ones_like(result["event_ids"], dtype=torch.bool)
-    result["sequence_lengths"] = lengths
     result["cu_seqlens"] = torch.cat(
         (torch.zeros(1, dtype=torch.int32), lengths.cumsum(0).to(torch.int32))
     )
     result["packed_max_seqlen"] = lengths.max().to(torch.int32)
-    result["sample_ids"] = torch.repeat_interleave(
-        torch.arange(len(batch), dtype=torch.long), lengths
-    ).unsqueeze(0)
     labels = [
-        values if sample.get("target_weight", 1.0) else torch.full_like(values, -100)
+        values if sample["target_weight"] else torch.full_like(values, -100)
         for sample, values in zip(
             batch, _aligned_targets(batch, "next_event_ids", torch.long), strict=True
         )
     ]
     result["next_event_ids"] = torch.cat(labels).unsqueeze(0)
-    if "next_delta_times" in batch[0]:
-        intervals = _aligned_targets(batch, "next_delta_times", torch.float32)
-        result["next_delta_times"] = torch.cat(intervals).unsqueeze(0)
-    if "dataset_id" in batch[0]:
-        result["dataset_ids"] = torch.tensor([sample["dataset_id"] for sample in batch])
-    result.update(_batch_plan(batch))
+    intervals = _aligned_targets(batch, "next_delta_times", torch.float32)
+    result["next_delta_times"] = torch.cat(intervals).unsqueeze(0)
+    result["batch_plan"] = _batch_plan(batch)
     return result
 
 

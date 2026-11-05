@@ -15,7 +15,7 @@ dependencies = [
     "jsonlines",
     "numpy",
     "pandas",
-    "peft",
+    "peft>=0.18,<0.19",
     "pyarrow",
     "pint",
     "PyYAML",
@@ -24,7 +24,7 @@ dependencies = [
     "scipy",
     "torch",
     "tqdm",
-    "transformers",
+    "transformers>=4.57.6,<5",
 ]
 
 [project.optional-dependencies]
@@ -32,6 +32,7 @@ dev = [
     "ruff>=0.12",
 ]
 train = [
+    "accelerate>=1.14,<2",
     "deepspeed>=0.19,<0.20",
     "wandb>=0.17.1",
 ]

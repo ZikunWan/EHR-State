@@ -40,16 +40,22 @@ def restore_deepspeed_buffers(
     return state_dict
 
 
-def resolved_model_config(path: str) -> dict:
+def read_checkpoint_config(directory: str) -> dict:
+    """Read the model and run settings from a checkpoint or run directory."""
+    model = json.loads(read_text(os.path.join(directory, "config.json")))
+    run = model.pop("run") if "run" in model else {}
+    return {**run, "model": model}
+
+
+def load_model_config(path: str) -> dict:
     """Read the architecture recorded alongside a checkpoint or in its run directory."""
     directory = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
     while True:
-        resolved = os.path.join(directory, "resolved_config.json")
-        if os.path.isfile(resolved):
-            return json.loads(read_text(resolved)).get("model", {})
+        if os.path.isfile(os.path.join(directory, "config.json")):
+            return read_checkpoint_config(directory)["model"]
         parent = os.path.dirname(directory)
         if directory == parent:
-            return {}
+            raise FileNotFoundError(f"No config.json for checkpoint {path}")
         directory = parent
 
 
@@ -59,25 +65,35 @@ def load_checkpoint_weights(path: str | os.PathLike[str]) -> dict[str, torch.Ten
     if os.path.basename(path) in {"latest", "best"} and os.path.isfile(path):
         path = os.path.join((os.path.dirname(path) or "."), read_text(path).strip())
     if os.path.isdir(path):
-        local = os.path.join(path, "model.pt")
-        if os.path.isfile(local):
-            path = local
-        else:
-            from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
+        for filename in ("model.safetensors", "model.safetensors.index.json", "model.pt"):
+            candidate = os.path.join(path, filename)
+            if os.path.isfile(candidate):
+                return load_checkpoint_weights(candidate)
+        from deepspeed.utils.zero_to_fp32 import get_fp32_state_dict_from_zero_checkpoint
 
-            state = get_fp32_state_dict_from_zero_checkpoint(
-                str(os.path.dirname(path) or "."), tag=os.path.basename(path)
-            )
-            return restore_deepspeed_buffers(state, path)
+        state = get_fp32_state_dict_from_zero_checkpoint(
+            str(os.path.dirname(path) or "."), tag=os.path.basename(path)
+        )
+        return restore_deepspeed_buffers(state, path)
+    if path.endswith(".safetensors.index.json"):
+        shards = set(json.loads(read_text(path))["weight_map"].values())
+        state = {}
+        for filename in sorted(shards):
+            state.update(load_file(os.path.join(os.path.dirname(path), filename)))
+        return state
     if os.path.splitext(path)[1] == ".safetensors":
         return load_file(str(path))
     state = torch.load(path, map_location="cpu", weights_only=False)
-    return state.get("model", state.get("module", state))
+    for key in ("model", "module"):
+        if key in state:
+            return state[key]
+    return state
 
 
 __all__ = [
     "load_checkpoint_weights",
-    "resolved_model_config",
+    "load_model_config",
+    "read_checkpoint_config",
     "restore_deepspeed_buffers",
     "save_model_safetensors",
 ]

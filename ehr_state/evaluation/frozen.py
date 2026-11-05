@@ -28,7 +28,7 @@ from ehr_state.models.precomputed_embedding_adapter import (
 from ehr_state.training.post_training import collate, stratified_indices
 from ehr_state.training.pretraining.ntp import collate_sequences
 from ehr_state.utils import file_signature, read_text, write_text
-from ehr_state.utils.checkpoint import load_checkpoint_weights
+from ehr_state.utils.checkpoint import load_checkpoint_weights, read_checkpoint_config
 
 
 def frozen_bundle(root, weights, dataset, max_events, cache_directory=None, checkpoint_override=None):
@@ -77,10 +77,10 @@ def frozen_bundle(root, weights, dataset, max_events, cache_directory=None, chec
     state = load_checkpoint_weights(checkpoint)
     if "task_prototypes" in state or "state_projection.weight" in state:
         source = supervised_component_metadata(source, native["metadata"], len(state["component_embedding.weight"]))
-    resolved = json.loads(read_text(os.path.join(weights, "resolved_config.json")))
-    values = resolved["model"]
+    run_config = read_checkpoint_config(weights)
+    values = run_config["model"]
     if semantic is None:
-        specs = json.loads(read_text(os.path.join(os.fspath(resolved["sampled_cache"]), "task_specs.json")))
+        specs = json.loads(read_text(os.path.join(os.fspath(run_config["sampled_cache"]), "task_specs.json")))
         semantic = {}
         for spec in cache["metadata"]["task_specs"]:
             if spec["type"] != "classification" or spec["name"].casefold() == "diagnosis":
@@ -229,8 +229,8 @@ def frozen_evaluate(args):
         replacements = json.loads(read_text(args.label_overrides))
         if set(replacements) - {s["name"] for _, s in tasks}:
             raise ValueError("Label override names a task outside this evaluation")
-        resolved = json.loads(read_text(os.path.join(args.weights, "resolved_config.json")))
-        source_specs = json.loads(read_text(os.path.join(os.fspath(resolved["sampled_cache"]), "task_specs.json")))
+        run_config = read_checkpoint_config(args.weights)
+        source_specs = json.loads(read_text(os.path.join(os.fspath(run_config["sampled_cache"]), "task_specs.json")))
         if os.path.splitext(checkpoint)[1] == ".safetensors":
             from safetensors import safe_open
             with safe_open(str(checkpoint), framework="pt", device="cpu") as handle:

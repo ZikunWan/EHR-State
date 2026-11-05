@@ -746,7 +746,7 @@ def main():
             smoke_limit=args.limit,
         )
         atomic_json(manifest_path, manifest)
-    atomic_json(os.path.join(out, "resolved_config.json"), config)
+    atomic_json(os.path.join(out, "config.json"), config)
     print("Output:", out, "fingerprint:", config["fingerprint"], flush=True)
     os.makedirs(os.path.join(out, "layer1"), exist_ok=True)
     jobs = [

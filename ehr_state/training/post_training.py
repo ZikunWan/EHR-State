@@ -8,17 +8,14 @@ import json
 import math
 import os
 import sys
-import time
 
 import numpy as np
-import pandas as pd
 import torch
-import torch.distributed as dist
 from safetensors.torch import load_file
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
+from transformers import Trainer, TrainerCallback, TrainingArguments, set_seed
 
-from ehr_state.datasets.eicu.dataset import legacy_eicu_stay_positions
 from ehr_state.datasets.mimic_iv.dataset import (
     IndexedTimelineWindows,
     ParquetSequenceStore,
@@ -27,20 +24,12 @@ from ehr_state.datasets.mimic_iv.dataset import (
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.precomputed_embedding_adapter import union_components
 from ehr_state.models.predictor import SemanticSFT
+from ehr_state.training import deepspeed_config
 from ehr_state.utils import file_signature, read_text, write_text
 from ehr_state.utils.checkpoint import (
     load_checkpoint_weights,
-    resolved_model_config,
-    save_model_safetensors,
+    load_model_config,
 )
-
-try:
-    import deepspeed
-    import wandb
-except ModuleNotFoundError as error:
-    training_dependency_error = error
-else:
-    training_dependency_error = None
 
 
 def stratified_indices(available, labels, limit, rng):
@@ -55,14 +44,20 @@ def stratified_indices(available, labels, limit, rng):
     while quotas.sum() > limit:
         candidates = np.where(quotas > 1, quotas - expected, -np.inf)
         quotas[int(np.argmax(candidates))] -= 1
-    return np.sort(np.concatenate([rng.choice(available[labels[available] == value], int(quota), replace=False)
-                                  for value, quota in zip(classes, quotas)]))
+    return np.sort(
+        np.concatenate(
+            [
+                rng.choice(available[labels[available] == value], int(quota), replace=False)
+                for value, quota in zip(classes, quotas, strict=True)
+            ]
+        )
+    )
 
 
 def initialize_supervised_stage(model, checkpoint):
     """Warm-start a new objective, preserving the learned shared projection."""
     checkpoint = os.fspath(checkpoint)
-    values = json.loads(read_text(os.path.join(os.path.dirname(checkpoint), "resolved_config.json")))["model"]
+    values = load_model_config(checkpoint)
     for key in ("heads", "kv_heads", "position_encoding", "rope_base"):
         if values[key] != getattr(model.config, key):
             raise ValueError(f"Supervised initialization differs at {key}")
@@ -74,40 +69,62 @@ def initialize_supervised_stage(model, checkpoint):
         if not torch.equal(state[key], expected.to(state[key].dtype)):
             raise ValueError(f"Supervised initialization changes {key}")
     model.load_state_dict(state, strict=True)
-    return dict(path=str(checkpoint), signature=file_signature(checkpoint),
-                projection_restored=projected, optimizer="fresh for the new supervised stage")
+    return dict(
+        path=str(checkpoint),
+        signature=file_signature(checkpoint),
+        projection_restored=projected,
+        optimizer="fresh for the new supervised stage",
+    )
 
 
 def collate(samples):
     lengths = torch.tensor([len(s["event_ids"]) for s in samples], dtype=torch.long)
     result = {}
     for key in ["event_ids", "item_ids", "unit_ids", "value_text_ids", "type_ids"]:
-        result[key] = torch.cat([torch.as_tensor(s[key], dtype=torch.long) for s in samples]).unsqueeze(0)
+        result[key] = torch.cat(
+            [torch.as_tensor(s[key], dtype=torch.long) for s in samples]
+        ).unsqueeze(0)
     for key in ["times", "numeric_values", "numeric_mask"]:
-        result[key] = torch.cat([torch.as_tensor(s[key], dtype=torch.float32) for s in samples]).unsqueeze(0)
+        result[key] = torch.cat(
+            [torch.as_tensor(s[key], dtype=torch.float32) for s in samples]
+        ).unsqueeze(0)
     result["seq_mask"] = torch.ones_like(result["event_ids"], dtype=torch.bool)
-    result["cu_seqlens"] = torch.cat([torch.zeros(1,dtype=torch.int32), lengths.cumsum(0).to(torch.int32)])
+    result["cu_seqlens"] = torch.cat(
+        [torch.zeros(1, dtype=torch.int32), lengths.cumsum(0).to(torch.int32)]
+    )
     result["packed_max_seqlen"] = lengths.max().to(torch.int32)
-    result["sample_ids"] = torch.repeat_interleave(torch.arange(len(samples)), torch.tensor([len(s["labels"]) for s in samples]))
-    result["task_ids"] = torch.cat([torch.as_tensor(s["task_ids"], dtype=torch.long) for s in samples])
+    result["sample_ids"] = torch.repeat_interleave(
+        torch.arange(len(samples)), torch.tensor([len(s["labels"]) for s in samples])
+    )
+    result["task_ids"] = torch.cat(
+        [torch.as_tensor(s["task_ids"], dtype=torch.long) for s in samples]
+    )
     result["labels"] = torch.cat([torch.as_tensor(s["labels"], dtype=torch.long) for s in samples])
     if "transition_pre_classes" in samples[0]:
-        before = torch.cat([torch.as_tensor(s["transition_pre_classes"], dtype=torch.long) for s in samples])
+        before = torch.cat(
+            [torch.as_tensor(s["transition_pre_classes"], dtype=torch.long) for s in samples]
+        )
         indices = torch.nonzero(before >= 0, as_tuple=True)[0]
         result["transition_rows"] = indices
         result["transition_pre_classes"] = before[indices]
     return result
 
 
-def batches(lengths, budget=65536, max_samples=256, seed=42, shuffle=True, world_size=1, target_steps=None):
+def batches(
+    lengths, budget=65536, max_samples=256, seed=42, shuffle=True, world_size=1, target_steps=None
+):
     if len(lengths) == 0 or np.any(np.asarray(lengths) <= 0) or np.max(lengths) > budget:
         raise ValueError("Invalid input lengths or token budget")
-    order = np.random.default_rng(seed).permutation(len(lengths)) if shuffle else np.arange(len(lengths))
+    order = (
+        np.random.default_rng(seed).permutation(len(lengths))
+        if shuffle
+        else np.arange(len(lengths))
+    )
     result, current, tokens = [], [], 0
     for raw in order:
         index = int(raw)
         n = int(lengths[index])
-        if current and (tokens+n > budget or len(current) == max_samples):
+        if current and (tokens + n > budget or len(current) == max_samples):
             result.append(current)
             current, tokens = [], 0
         current.append(index)
@@ -117,7 +134,9 @@ def batches(lengths, budget=65536, max_samples=256, seed=42, shuffle=True, world
     if target_steps is not None:
         target = int(target_steps) * world_size
         if not len(result) <= target <= len(lengths):
-            raise ValueError(f"Cannot fit all inputs in {target_steps} steps with token budget {budget}; need at least {math.ceil(len(result)/world_size)}")
+            raise ValueError(
+                f"Cannot fit all inputs in {target_steps} steps with token budget {budget}; need at least {math.ceil(len(result) / world_size)}"
+            )
         heap = [(-len(group), i) for i, group in enumerate(result) if len(group) > 1]
         heapq.heapify(heap)
         while len(result) < target:
@@ -126,48 +145,61 @@ def batches(lengths, budget=65536, max_samples=256, seed=42, shuffle=True, world
             middle = len(group) // 2
             result[i] = group[:middle]
             result.append(group[middle:])
-            for j in (i, len(result)-1):
+            for j in (i, len(result) - 1):
                 if len(result[j]) > 1:
                     heapq.heappush(heap, (-len(result[j]), j))
         # Mix split and original batches so the extra steps are not a short-input tail.
-        np.random.default_rng(seed+1).shuffle(result)
+        np.random.default_rng(seed + 1).shuffle(result)
     while len(result) % world_size:
-        index = max((i for i,b in enumerate(result) if len(b)>1), key=lambda i:len(result[i]))
+        index = max((i for i, b in enumerate(result) if len(b) > 1), key=lambda i: len(result[i]))
         group = result[index]
-        middle = len(group)//2
-        result[index:index+1] = [group[:middle],group[middle:]]
+        middle = len(group) // 2
+        result[index : index + 1] = [group[:middle], group[middle:]]
     return result
 
 
 class Histories(Dataset):
-    def __init__(self, root, cache, native_mapping, max_events, validation=None, transition_classes=None):
+    def __init__(
+        self, root, cache, native_mapping, max_events, validation=None, transition_classes=None
+    ):
         self.max_events, self.mapping, self.validation = max_events, native_mapping, validation
         base = os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses")
-        source = ParquetSequenceStore(os.path.join(base, "ntp_adapter_patient_mimic_hospital_eicu"), split=None)
+        source = ParquetSequenceStore(
+            os.path.join(base, "ntp_adapter_patient_mimic_hospital_eicu"), split=None
+        )
         self.full = source if validation is not None else None
-        self.native = ParquetSequenceStore(os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days"), split=None)
+        self.native = ParquetSequenceStore(
+            os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days"), split=None
+        )
         self.indexed = None
         self.native_indexed = None
         if validation is None:
-            self.indexed = IndexedTimelineWindows(os.fspath(os.environ.get('EHR_SFT_V5_INDEX',os.path.join(base, "vr_indexed_patient_mimic_hospital_eicu"))), source_directory=source.directory, expected_identity=source.cache_identity)
+            self.indexed = IndexedTimelineWindows(
+                os.path.join(base, "vr_indexed_patient_mimic_hospital_eicu"),
+                source_directory=source.directory,
+                expected_identity=source.cache_identity,
+            )
             self.to_train = np.full(len(source), -1, dtype=np.int32)
             mask = source.index.split.eq("train").to_numpy()
             self.to_train[mask] = np.arange(mask.sum())
-            native_index_path = os.fspath(os.environ.get(
-                "EHR_SFT_NATIVE_INDEX", os.path.join(root, "input/cache/posttraining/native_indexed_200k")
-            ))
+            native_index_path = os.path.join(root, "input/cache/posttraining/native_indexed_200k")
             if os.path.exists(os.path.join(native_index_path, "verified.json")):
                 self.native_indexed = IndexedTimelineWindows(
-                    native_index_path, source_directory=self.native.directory,
+                    native_index_path,
+                    source_directory=self.native.directory,
                     expected_identity=self.native.cache_identity,
                 )
             self.inputs = dict(np.load(os.path.join(cache, "inputs.npz")))
             self.labels = dict(np.load(os.path.join(cache, "labels.npz")))
             self.transition_classes = None
             if transition_classes is not None:
-                self.transition_classes = np.load(transition_classes, mmap_mode="r", allow_pickle=False)
-                if (self.transition_classes.shape != self.labels["label"].shape
-                        or self.transition_classes.dtype != np.int8):
+                self.transition_classes = np.load(
+                    transition_classes, mmap_mode="r", allow_pickle=False
+                )
+                if (
+                    self.transition_classes.shape != self.labels["label"].shape
+                    or self.transition_classes.dtype != np.int8
+                ):
                     raise ValueError("Transition classes must align with the supervised labels")
 
     def __len__(self):
@@ -178,10 +210,12 @@ class Histories(Dataset):
             row = self.validation[index]
             source = self.native if row["sequence_source"] else self.full
             sequence = source[row["sequence_index"]]
-            sample = exact_history(sequence,row,self.max_events)
+            sample = exact_history(sequence, row, self.max_events)
             source_id = row["sequence_source"]
-            task_ids = row.get("task_ids", [row["task_id"]])
-            labels = row.get("labels", [row["label"]])
+            if "task_ids" in row:
+                task_ids, labels = row["task_ids"], row["labels"]
+            else:
+                task_ids, labels = [row["task_id"]], [row["label"]]
         else:
             source_id = int(self.inputs["sequence_source"][index])
             sequence = int(self.inputs["sequence_index"][index])
@@ -196,189 +230,290 @@ class Histories(Dataset):
                 if cutoff > len(original["event_ids"]):
                     raise ValueError("Native prefix exceeds patient history")
                 sample = {
-                    key: np.asarray(original[key])[max(0, cutoff - self.max_events):cutoff]
+                    key: np.asarray(original[key])[max(0, cutoff - self.max_events) : cutoff]
                     for key in (
-                        "event_ids", "item_ids", "unit_ids", "value_text_ids", "times",
-                        "numeric_values", "numeric_mask", "type_ids",
+                        "event_ids",
+                        "item_ids",
+                        "unit_ids",
+                        "value_text_ids",
+                        "times",
+                        "numeric_values",
+                        "numeric_mask",
+                        "type_ids",
                     )
                 }
             else:
                 sample = backend.get_window(sequence, max(0, cutoff - self.max_events), cutoff)
             start = int(self.inputs["label_start"][index])
             count = int(self.inputs["label_count"][index])
-            task_ids,labels = self.labels["task_id"][start:start+count],self.labels["label"][start:start+count]
+            task_ids, labels = (
+                self.labels["task_id"][start : start + count],
+                self.labels["label"][start : start + count],
+            )
             if self.transition_classes is not None:
-                sample["transition_pre_classes"] = self.transition_classes[start:start+count].copy()
+                sample["transition_pre_classes"] = self.transition_classes[
+                    start : start + count
+                ].copy()
         if source_id:
-            for key in ["item_ids","unit_ids","value_text_ids"]:
-                sample[key] = self.mapping[np.asarray(sample[key],dtype=np.int64)]
-        sample.update(task_ids=task_ids,labels=labels)
+            for key in ["item_ids", "unit_ids", "value_text_ids"]:
+                sample[key] = self.mapping[np.asarray(sample[key], dtype=np.int64)]
+        sample.update(task_ids=task_ids, labels=labels)
         return sample
 
 
-def validation_records(root, specs, limit=128):
-    base = os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu")
-    index = pd.read_csv(os.path.join(base, "sequence_index.csv"),dtype=str,keep_default_na=False)
-    segments = pd.read_csv(os.path.join(base, "segments.csv"),dtype=str,keep_default_na=False)
-    eicu_positions, eicu_age_days = legacy_eicu_stay_positions(root, index, segments, split="val")
-    rng = np.random.default_rng(42)
-    result=[]
-    for ds,cache_name in [("mimic_iv","ehr_bench"),("eicu","genhpf")]:
-        payload=torch.load(os.path.join(root, "input/cache", cache_name, "downstream_age_days.pt"),map_location="cpu",weights_only=False)
-        columns=payload["validation"]["columns"]
-        for old_id,spec in enumerate(payload["metadata"]["task_specs"]):
-            match=next((s for s in specs if s.get("dataset")==ds and s["name"]==spec["name"]),None)
-            if match is None:continue
-            y=np.asarray(columns["label"],dtype=np.int64)
-            chosen=stratified_indices(np.flatnonzero(columns["task_id"]==old_id),y,limit,rng)
-            for i in chosen:
-                row=dict(task_id=match["task_id"],label=int(y[i]),sequence_source=1 if ds=="mimic_iv" else 0)
-                old_seq=int(columns["sequence_index"][i])
-                if ds=="mimic_iv":
-                    row.update(sequence_index=old_seq,cutoff_time_ns=int(columns["cutoff_time_ns"][i]))
-                    for key in ("input_idx_ranges","event_ranges"):
-                        if key in columns:row[key]=str(columns[key][i])
-                else:
-                    sequence_index = int(eicu_positions[old_seq])
-                    if sequence_index < 0:
-                        continue
-                    row.update(
-                        sequence_index=sequence_index,
-                        cutoff_age=float(eicu_age_days[old_seq]) + float(columns["cutoff_hours"][i]) / 24,
-                    )
-                result.append(row)
-    return result
+class ValidateFinalStep(TrainerCallback):
+    def on_step_end(self, args, state, control, **kwargs):
+        if state.global_step == state.max_steps:
+            control.should_evaluate = True
+            control.should_save = True
 
 
-def train(args):
-    if training_dependency_error is not None:
-        raise training_dependency_error
-    rank=int(os.environ.get("RANK",0));world=int(os.environ.get("WORLD_SIZE",1));local=int(os.environ.get("LOCAL_RANK",0))
-    torch.cuda.set_device(local);dist.init_process_group("nccl");device=torch.device("cuda",local)
-    torch.set_num_threads(2);torch.manual_seed(42)
-    config=json.loads(read_text(args.config));root=os.fspath(config["root"]);cache=os.fspath(config.get("sampled_cache",os.path.join(root, "input/cache/posttraining/sampled_200k")));output=os.fspath(config["output"])
-    max_events=int(config.get("max_events",16384))
-    os.makedirs(output, exist_ok=True)
-    state=load_checkpoint_weights(config["pretrained_checkpoint"])
-    source=torch.load(os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu/adapter.pt"),map_location="cpu",weights_only=False)
-    native=torch.load(os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days/adapter.pt"),map_location="cpu",weights_only=False)
-    mapping,matrix,_=union_components(source["metadata"],native["metadata"],native["embedding_matrix"],state["component_embedding.weight"])
-    specs=json.loads(read_text(os.path.join(cache, "task_specs.json")));semantic=torch.load(os.path.join(cache, "semantic_embeddings.pt"),map_location="cpu",weights_only=False)["embeddings"]
-    width=max(len(s["prototype_keys"]) for s in specs);proto=torch.zeros(len(specs),width,768);mask=torch.zeros(len(specs),width,dtype=torch.bool)
-    for i,s in enumerate(specs):
-        for j,key in enumerate(s["prototype_keys"]):proto[i,j]=semantic[key];mask[i,j]=True
-    values=resolved_model_config(os.fspath(config["pretrained_checkpoint"]))
-    values.update(text_dim=768,numeric_feature_keys=source["metadata"]["numeric_feature_keys"],max_sequence_length=max_events)
-    model=SemanticSFT(EHREncoderConfig(**values),matrix,proto,mask,
-                      use_state_projection=bool(config.get("use_state_projection",True)))
-    loaded = {key: value for key, value in model.state_dict().items() if not key.startswith("encoder.")}
+class PostTrainingTrainer(Trainer):
+    def __init__(self, *, batch_plan: list[list[int]], specs: list[dict], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.batch_plan = batch_plan
+        self.specs = specs
+        self.compute_metrics = self.validation_metrics
+
+    def get_train_dataloader(self) -> DataLoader:
+        return DataLoader(
+            self.train_dataset,
+            batch_sampler=self.batch_plan[self.args.process_index :: self.args.world_size],
+            collate_fn=self.data_collator,
+            num_workers=self.args.dataloader_num_workers,
+            pin_memory=self.args.dataloader_pin_memory,
+        )
+
+    def create_optimizer(self):
+        if self.optimizer is None:
+            encoder, projection = [], []
+            for name, parameter in self.model.named_parameters():
+                if parameter.requires_grad:
+                    group = projection if name.startswith("state_projection.") else encoder
+                    group.append(parameter)
+            groups = [{"params": encoder, "lr": self.args.learning_rate}]
+            if projection:
+                groups.append({"params": projection, "lr": 10 * self.args.learning_rate})
+            self.optimizer = torch.optim.AdamW(groups, weight_decay=self.args.weight_decay)
+        return self.optimizer
+
+    def create_scheduler(self, num_training_steps, optimizer=None):
+        if self.lr_scheduler is None:
+
+            def multiplier(step):
+                if step / num_training_steps < 0.8:
+                    return min(1.0, (step + 1) / max(1, num_training_steps * 0.02))
+                return 0.1 + 0.9 * max(0.0, (1 - step / num_training_steps) / 0.2)
+
+            self.lr_scheduler = torch.optim.lr_scheduler.LambdaLR(
+                optimizer if optimizer is not None else self.optimizer, multiplier
+            )
+            self._created_lr_scheduler = True
+        return self.lr_scheduler
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        result = model(inputs)
+        histories = result["loss_sum"].new_tensor(inputs["cu_seqlens"].numel() - 1)
+        total = self.accelerator.reduce(histories, reduction="sum")
+        loss = result["loss_sum"] * self.args.world_size / total
+        if not torch.isfinite(loss):
+            raise FloatingPointError("Nonfinite supervised loss")
+        return (loss, result) if return_outputs else loss
+
+    def prediction_step(self, model, inputs, prediction_loss_only, ignore_keys=None):
+        inputs = self._prepare_inputs(inputs)
+        with torch.no_grad(), self.compute_loss_context_manager():
+            logits = model(inputs)["logits"].float()
+        # One row per history lets Trainer trim any duplicate distributed tail histories.
+        rows = inputs["sample_ids"]
+        histories = inputs["cu_seqlens"].numel() - 1
+        counts = torch.bincount(rows, minlength=histories)
+        positions = torch.arange(len(rows), device=rows.device) - (counts.cumsum(0) - counts)[rows]
+        shape = (histories, int(counts.max()))
+        probabilities = logits.new_full((*shape, logits.shape[-1]), -100)
+        targets = rows.new_full((*shape, 2), -100)
+        probabilities[rows, positions] = logits.softmax(-1)
+        targets[rows, positions] = torch.stack((inputs["task_ids"], inputs["labels"]), dim=-1)
+        return None, probabilities, targets
+
+    def validation_metrics(self, prediction):
+        tasks, labels = np.moveaxis(prediction.label_ids, -1, 0)
+        valid = labels >= 0
+        histories, positions = np.nonzero(valid)
+        scores = prediction.predictions[valid]
+        y, task_ids = labels[valid], tasks[valid]
+        target_scores = prediction.predictions[histories, positions, y]
+        loss = -np.log(np.maximum(target_scores, 1e-30))
+        metrics = {"loss": float((loss / valid.sum(axis=1)[histories]).sum() / len(valid))}
+        task_auc = []
+        for index, spec in enumerate(self.specs):
+            selected = task_ids == index
+            truth = y[selected]
+            classes = len(spec["prototype_keys"])
+            if len(np.unique(truth)) != classes:
+                raise ValueError(f"Validation must provide an AUROC for {spec['name']}")
+            probs = scores[selected, :classes]
+            auc = (
+                roc_auc_score(truth, probs[:, 1])
+                if classes == 2
+                else roc_auc_score(truth, probs, multi_class="ovr", average="macro")
+            )
+            task_auc.append(float(auc))
+            metrics[f"auroc/{spec['name']}"] = float(auc)
+        metrics["mean_auroc"] = float(np.mean(task_auc))
+        return metrics
+
+
+def train(cli) -> None:
+    config = json.loads(read_text(cli.config))
+    root = config["root"]
+    cache = config["sampled_cache"]
+    output = config["output"]
+    max_events = config["max_events"]
+    zero_stage = config["zero_stage"] if "zero_stage" in config else 2
+    args = TrainingArguments(
+        output_dir=output,
+        per_device_train_batch_size=1,
+        per_device_eval_batch_size=2,
+        num_train_epochs=1,
+        max_steps=cli.max_steps or -1,
+        learning_rate=1e-5,
+        weight_decay=0.01,
+        max_grad_norm=1.0,
+        seed=config["seed"],
+        bf16=True,
+        deepspeed=deepspeed_config(zero_stage),
+        remove_unused_columns=False,
+        dataloader_num_workers=config["workers"],
+        logging_steps=10,
+        eval_strategy="steps",
+        save_strategy="steps",
+        eval_steps=500,
+        save_steps=500,
+        save_total_limit=2,
+        metric_for_best_model="mean_auroc",
+        greater_is_better=True,
+        run_name=config["run_name"] if "run_name" in config else None,
+        report_to=config["report_to"],
+    )
+    set_seed(args.seed)
+    state = load_checkpoint_weights(config["pretrained_checkpoint"])
+    source = torch.load(
+        os.path.join(
+            root,
+            "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu/adapter.pt",
+        ),
+        map_location="cpu",
+        weights_only=False,
+    )
+    native = torch.load(
+        os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days/adapter.pt"),
+        map_location="cpu",
+        weights_only=False,
+    )
+    mapping, matrix, _ = union_components(
+        source["metadata"],
+        native["metadata"],
+        native["embedding_matrix"],
+        state["component_embedding.weight"],
+    )
+    specs = json.loads(read_text(os.path.join(cache, "task_specs.json")))
+    semantic = torch.load(
+        os.path.join(cache, "semantic_embeddings.pt"),
+        map_location="cpu",
+        weights_only=False,
+    )["embeddings"]
+    width = max(len(spec["prototype_keys"]) for spec in specs)
+    text_dim = matrix.shape[1]
+    proto = torch.zeros(len(specs), width, text_dim)
+    mask = torch.zeros(len(specs), width, dtype=torch.bool)
+    for i, spec in enumerate(specs):
+        for j, key in enumerate(spec["prototype_keys"]):
+            proto[i, j], mask[i, j] = semantic[key], True
+    values = load_model_config(config["pretrained_checkpoint"])
+    values.update(
+        text_dim=text_dim,
+        numeric_feature_keys=source["metadata"]["numeric_feature_keys"],
+        max_sequence_length=max_events,
+    )
+    model = SemanticSFT(
+        EHREncoderConfig(**values),
+        matrix,
+        proto,
+        mask,
+        use_state_projection=config["use_state_projection"],
+    )
+    loaded = {
+        key: value for key, value in model.state_dict().items() if not key.startswith("encoder.")
+    }
     loaded.update((key, value) for key, value in state.items() if key.startswith("encoder."))
     model.load_state_dict(loaded, strict=True)
-    initialization = initialize_supervised_stage(model, config["initial_supervised_checkpoint"]) if config.get("initial_supervised_checkpoint") else None
-    model.encoder.activation_checkpointing=bool(config.get("activation_checkpointing",True))
-    del state,source,native,matrix,loaded
-    transition_classes = config.get("transition_classes")
+    if "initial_supervised_checkpoint" in config:
+        initialize_supervised_stage(model, config["initial_supervised_checkpoint"])
+    model.encoder.activation_checkpointing = config["activation_checkpointing"]
+    del state, source, native, matrix, loaded
+
+    transition_classes = config["transition_classes"] if "transition_classes" in config else None
     if transition_classes is not None:
         model.transition_weights = tuple(config["transition_weights"])
-    train=Histories(root,cache,mapping,max_events,transition_classes=transition_classes)
-    lengths=np.minimum(train.inputs["cutoff"],max_events)
-    plan=batches(lengths,budget=int(config.get("tokens_per_gpu",65536)),max_samples=int(config.get("samples_per_gpu",256)),world_size=world,target_steps=config.get("target_steps"))
-    train_loader=DataLoader(train,batch_sampler=plan[rank::world],num_workers=4,collate_fn=collate,pin_memory=True,persistent_workers=True)
-    validation_cache = config.get("validation_cache")
-    if validation_cache:
-        validation_payload=torch.load(validation_cache,map_location="cpu",weights_only=False)
-        if validation_payload["task_specs"]!=specs:
-            raise ValueError("Validation task identity differs from training")
-        vals=validation_payload["rows"]
-    else:
-        if len(specs)>29:
-            raise ValueError("All-task post-training requires validation_cache covering every task")
-        vals=validation_records(root,specs)
-    val=Histories(root,cache,mapping,max_events,validation=vals)
-    if not validation_cache:
-        # The fixed cohort builder already filters empty histories.
-        valid = []
-        for i, row in enumerate(vals):
-            try:
-                val[i]
-            except ValueError as error:
-                if "empty history" not in str(error).lower():
-                    raise
-            else:
-                valid.append(row)
-        val.validation = valid
-    val_loader=DataLoader(val,batch_size=2,sampler=list(range(rank,len(val),world)),num_workers=2,collate_fn=collate,pin_memory=True)
-    groups=[dict(params=[p for n,p in model.named_parameters() if p.requires_grad and not n.startswith("state_projection")],lr=1e-5)]
-    projection_parameters=list(model.state_projection.parameters())
-    if projection_parameters:groups.append(dict(params=projection_parameters,lr=1e-4))
-    optimizer=torch.optim.AdamW(groups,weight_decay=.01)
-    engine,optimizer,_,_=deepspeed.initialize(model=model,optimizer=optimizer,config={"train_micro_batch_size_per_gpu":1,"train_batch_size":world,"gradient_accumulation_steps":1,"bf16":{"enabled":True},"gradient_clipping":1.,"zero_optimization":{"stage":2,"overlap_comm":True,"contiguous_gradients":True,"reduce_bucket_size":50000000,"allgather_bucket_size":50000000},"steps_per_print":1000000000})
-    total=len(train_loader);run=None
-    if rank==0:
-        wandb_dir=os.fspath(config.get("wandb_dir",output));os.makedirs(wandb_dir, exist_ok=True)
-        run=wandb.init(project="ehr-training",entity="zackarywan-",name=config.get("run_name","100M-Post-training"),mode="online",dir=str(wandb_dir),config=dict(config,steps=total,epochs=1))
-        write_text(os.path.join(output, "resolved_config.json"), json.dumps(dict(config,model=model.config.to_dict(),steps=total,epochs=1),indent=2))
-        write_text(os.path.join(output, "initialization_verified.json"), json.dumps(dict(initialization_ready=True,world_size=world,steps=total,train_inputs=len(train),validation_records=len(val),wandb_url=run.url,supervised_initialization=initialization,
-            use_state_projection=bool(config.get("use_state_projection",True)),
-            state_projection_parameters=sum(p.numel() for p in engine.module.state_projection.parameters()),
-            state_projection_keys=[k for k in engine.module.state_dict() if k.startswith("state_projection.")]),indent=2))
-    dist.barrier();engine.train();started=time.monotonic();last=started;meter=torch.zeros(4,device=device,dtype=torch.float64);best_validation=-float('inf')
-    for step,batch in enumerate(train_loader,1):
-        batch={k:v.to(device,non_blocking=True) for k,v in batch.items()}
-        n=batch["cu_seqlens"].numel()-1;global_n=torch.tensor(float(n),device=device);dist.all_reduce(global_n)
-        progress=(step-1)/max(total,1)
-        multiplier=min(1.,(step/max(1,total*.02))) if progress<.8 else .1+.9*max(0.,(1-progress)/.2)
-        for group,base_lr in zip(optimizer.param_groups,[1e-5,1e-4]):group['lr']=base_lr*multiplier
-        with torch.autocast("cuda",dtype=torch.bfloat16):result=engine(batch)
-        loss=result["loss_sum"]*world/global_n
-        if not torch.isfinite(loss):raise FloatingPointError("Nonfinite supervised loss")
-        engine.backward(loss);engine.step()
-        if step==1 and rank==0:
-            write_text(os.path.join(output, "launch_verified.json"), json.dumps(dict(training_started=True,first_optimizer_step=1,world_size=world,steps=total,wandb_url=run.url),indent=2))
-        meter+=torch.tensor([float(result["loss_sum"].detach()),n,len(batch["labels"]),batch["event_ids"].numel()],device=device)
-        if step%10==0 or step==total:
-            dist.all_reduce(meter);torch.cuda.synchronize();now=time.monotonic()
-            memory=torch.tensor([torch.cuda.max_memory_allocated(),torch.cuda.max_memory_reserved()],device=device,dtype=torch.float64)
-            dist.all_reduce(memory,op=dist.ReduceOp.MAX)
-            if rank==0:
-                record=dict(step=step,total_steps=total,loss=float(meter[0]/meter[1]),histories=int(meter[1]),labels=int(meter[2]),tokens=int(meter[3]),seconds_per_step=(now-last)/(10 if step%10==0 else step%10),learning_rate=optimizer.param_groups[0]['lr'],peak_allocated_gb=float(memory[0]/2**30),peak_reserved_gb=float(memory[1]/2**30))
-                with open(os.path.join(output, "train_losses.jsonl"), "a") as f:f.write(json.dumps(record)+"\n")
-                run.log({"trainer/step":step,**{"train/"+k:v for k,v in record.items() if isinstance(v,(int,float))}});print(json.dumps(record),flush=True)
-            meter.zero_();last=now
-        if step%500==0 or step==total:
-            engine.eval();pred=[];val_loss=torch.zeros(2,device=device,dtype=torch.float64)
-            with torch.inference_mode():
-                for vb in val_loader:
-                    vb={k:v.to(device) for k,v in vb.items()}
-                    with torch.autocast("cuda",dtype=torch.bfloat16):res=engine(vb)
-                    val_loss[0]+=res["loss_sum"].double();val_loss[1]+=vb["cu_seqlens"].numel()-1
-                    probabilities=res["logits"].float().softmax(-1).cpu().numpy()
-                    pred.extend(zip(vb['task_ids'].tolist(),vb['labels'].tolist(),probabilities.tolist()))
-            dist.all_reduce(val_loss);gathered=[None]*world;dist.all_gather_object(gathered,pred)
-            if rank==0:
-                metrics={}
-                for task in range(len(specs)):
-                    rows=[r for part in gathered for r in part if r[0]==task]
-                    if not rows:continue
-                    y=np.array([r[1] for r in rows]);k=int(mask[task].sum());p=np.array([r[2][:k] for r in rows])
-                    if len(np.unique(y))==k:metrics[specs[task]['name']]=float(roc_auc_score(y,p[:,1])) if k==2 else float(roc_auc_score(y,p,multi_class='ovr',average='macro'))
-                if len(metrics)!=len(specs):
-                    raise ValueError("Validation must provide an AUROC for every supervised task")
-                record=dict(step=step,val_loss=float(val_loss[0]/val_loss[1]),mean_auroc=float(np.mean(list(metrics.values()))),tasks=metrics,task_coverage=len(metrics))
-                with open(os.path.join(output, "val_losses.jsonl"), "a") as f:f.write(json.dumps(record)+"\n")
-                run.log({"trainer/step":step,"val/loss":record['val_loss'],"val/mean_auroc":record['mean_auroc'],**{"val/"+k:v for k,v in metrics.items()}})
-                print(json.dumps(record),flush=True)
-                if record['mean_auroc']>best_validation:
-                    best_validation=record['mean_auroc']
-                    torch.save(dict(model={k:v.detach().cpu() for k,v in engine.module.state_dict().items()},model_config=engine.module.config.to_dict(),step=step,validation=record),os.path.join(output, 'checkpoint_best.pt'))
-            engine.save_checkpoint(str(os.path.join(output, "checkpoints")),tag=f"step_{step:09d}",client_state=dict(step=step,epochs=1,seed=42,rng_state=torch.get_rng_state(),cuda_rng_state=torch.cuda.get_rng_state(),sampled_cache_signature=file_signature(os.path.join(cache, "complete.json"))))
-            if rank==0:save_model_safetensors(engine.module.state_dict(),os.path.join(output, "model.safetensors"))
-            engine.train();last=time.monotonic()
-        if args.max_steps and step>=args.max_steps:break
-    if rank==0:
-        if not args.max_steps:write_text(os.path.join(output, "complete.json"), json.dumps(dict(steps=total,epochs=1,elapsed_seconds=time.monotonic()-started)))
-        run.finish()
-    dist.barrier();dist.destroy_process_group()
+    histories = Histories(root, cache, mapping, max_events, transition_classes=transition_classes)
+    lengths = np.minimum(histories.inputs["cutoff"], max_events)
+    plan = batches(
+        lengths,
+        budget=config["tokens_per_gpu"],
+        max_samples=config["samples_per_gpu"],
+        world_size=args.world_size,
+        target_steps=config["target_steps"] if "target_steps" in config else None,
+    )
+    payload = torch.load(config["validation_cache"], map_location="cpu", weights_only=False)
+    if payload["task_specs"] != specs:
+        raise ValueError("Validation task identity differs from training")
+    validation = Histories(root, cache, mapping, max_events, validation=payload["rows"])
+
+    trainer = PostTrainingTrainer(
+        model=model,
+        args=args,
+        batch_plan=plan,
+        specs=specs,
+        data_collator=collate,
+        train_dataset=histories,
+        eval_dataset=validation,
+        callbacks=[ValidateFinalStep()],
+    )
+    run_config = {
+        key: value
+        for key, value in config.items()
+        if key not in {"backend", "precision", "deepspeed"}
+    }
+    run_config["zero_stage"] = zero_stage
+    if args.should_save:
+        write_text(
+            os.path.join(output, "config.json"),
+            json.dumps({**model.config.to_dict(), "run": run_config}, indent=2),
+        )
+    trainer.train(resume_from_checkpoint=cli.resume)
+    model_config = model.config.to_dict()
+    model.config.run = run_config
+    trainer.save_model()
+    if args.should_save:
+        best = trainer.state.best_model_checkpoint
+        step = trainer.state.best_global_step
+        validation_metrics = next(
+            row
+            for row in trainer.state.log_history
+            if "eval_mean_auroc" in row and row["step"] == step
+        )
+        # The legacy PT export needs separate storages for tensors mapped from safetensors.
+        best_weights = {key: value.clone() for key, value in load_checkpoint_weights(best).items()}
+        torch.save(
+            dict(
+                model=best_weights,
+                model_config=model_config,
+                step=step,
+                validation=validation_metrics,
+            ),
+            os.path.join(output, "checkpoint_best.pt"),
+        )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -390,6 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True)
     parser.add_argument("--max-steps", type=int, default=0)
+    parser.add_argument("--resume")
     parser.add_argument("--local-rank", "--local_rank", type=int, default=0)
     train(parser.parse_args(args))
     return 0

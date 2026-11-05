@@ -81,7 +81,9 @@ class SemanticSFT(PrecomputedEmbeddingAdapter):
         states = self.pooled(batch)
         projected = F.normalize(self.state_projection(states).float(), dim=-1)
         rows, tasks = batch["sample_ids"], batch["task_ids"]
-        logits = torch.einsum("bd,bkd->bk", projected[rows], self.task_prototypes[tasks]) / 0.07
+        logits = (
+            torch.einsum("bd,bkd->bk", projected[rows], self.task_prototypes[tasks].float()) / 0.07
+        )
         logits = logits.masked_fill(~self.prototype_mask[tasks], -torch.inf)
         transition = None
         if "transition_rows" in batch:

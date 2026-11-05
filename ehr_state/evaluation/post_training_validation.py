@@ -13,6 +13,7 @@ import torch
 import torch.nn.functional as F
 from sklearn.metrics import roc_auc_score
 
+from ehr_state.datasets.eicu.dataset import legacy_eicu_stay_positions
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.precomputed_embedding_adapter import (
     supervised_component_metadata,
@@ -23,10 +24,11 @@ from ehr_state.preprocessing.build_lab_evaluation_cache import sample_rows
 from ehr_state.training.post_training import (
     Histories,
     collate,
-    validation_records,
+    stratified_indices,
 )
 from ehr_state.training.pretraining.ntp import collate_sequences
 from ehr_state.utils import file_signature, matches_signature, read_text, write_text
+from ehr_state.utils.checkpoint import read_checkpoint_config
 
 BRANCHES=('clinical','action_response','state_transition')
 
@@ -39,6 +41,59 @@ def write(path,value):
 def history_identity(row):
     return tuple((k,str(row[k])) for k in ['sequence_source','sequence_index','cutoff',
         'cutoff_age','cutoff_time_ns','input_idx_ranges','event_ranges'] if k in row)
+
+
+def validation_records(root, specs, limit=128):
+    base = os.path.join(
+        root,
+        "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu",
+    )
+    index = pd.read_csv(os.path.join(base, "sequence_index.csv"), dtype=str, keep_default_na=False)
+    segments = pd.read_csv(os.path.join(base, "segments.csv"), dtype=str, keep_default_na=False)
+    eicu_positions, eicu_age_days = legacy_eicu_stay_positions(root, index, segments, split="val")
+    rng = np.random.default_rng(42)
+    result = []
+    for ds, cache_name in [("mimic_iv", "ehr_bench"), ("eicu", "genhpf")]:
+        payload = torch.load(
+            os.path.join(root, "input/cache", cache_name, "downstream_age_days.pt"),
+            map_location="cpu",
+            weights_only=False,
+        )
+        columns = payload["validation"]["columns"]
+        for old_id, spec in enumerate(payload["metadata"]["task_specs"]):
+            match = next(
+                (s for s in specs if "dataset" in s and s["dataset"] == ds
+                 and s["name"] == spec["name"]), None
+            )
+            if match is None:
+                continue
+            y = np.asarray(columns["label"], dtype=np.int64)
+            chosen = stratified_indices(np.flatnonzero(columns["task_id"] == old_id), y, limit, rng)
+            for i in chosen:
+                row = dict(
+                    task_id=match["task_id"],
+                    label=int(y[i]),
+                    sequence_source=1 if ds == "mimic_iv" else 0,
+                )
+                old_seq = int(columns["sequence_index"][i])
+                if ds == "mimic_iv":
+                    row.update(
+                        sequence_index=old_seq, cutoff_time_ns=int(columns["cutoff_time_ns"][i])
+                    )
+                    for key in ("input_idx_ranges", "event_ranges"):
+                        if key in columns:
+                            row[key] = str(columns[key][i])
+                else:
+                    sequence_index = int(eicu_positions[old_seq])
+                    if sequence_index < 0:
+                        continue
+                    row.update(
+                        sequence_index=sequence_index,
+                        cutoff_age=float(eicu_age_days[old_seq])
+                        + float(columns["cutoff_hours"][i]) / 24,
+                    )
+                result.append(row)
+    return result
 
 
 def prepare(args):
@@ -188,7 +243,7 @@ def load_model(args):
     saved=(load_file(str(args.checkpoint)) if os.path.splitext(args.checkpoint)[1]=='.safetensors'
            else torch.load(args.checkpoint,map_location='cpu',weights_only=False))
     state=saved.get('module',saved.get('model',saved))
-    values=json.loads(read_text(os.path.join(args.weights, 'resolved_config.json')))['model']
+    values = read_checkpoint_config(args.weights)["model"]
     if values['dim']!=768 or values['depth']!=9 or values['position_encoding']!='age_rope':
         raise ValueError('Unexpected checkpoint architecture')
     values=dict(values,max_sequence_length=args.max_events)

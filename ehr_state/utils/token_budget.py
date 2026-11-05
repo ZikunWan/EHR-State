@@ -318,3 +318,30 @@ class PackedWindowBatchSampler(WindowTokenBudgetSampler):
         if current:
             batches.append(current)
         return batches
+
+
+class TrainerWindowBatchSampler(PackedWindowBatchSampler):
+    """Keep packed optimizer windows fixed and shuffle their order each epoch."""
+
+    def set_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def __len__(self) -> int:
+        return self.updates_per_epoch * self.settings["accumulation_steps"]
+
+    def __iter__(self) -> Iterator[list[PlannedIndex]]:
+        world = self.settings["world_size"]
+        micros = self.settings["accumulation_steps"]
+        order = np.arange(self.updates_per_epoch)
+        if self.epoch:
+            np.random.default_rng([self.settings["seed"], self.epoch]).shuffle(order)
+        for update, window in enumerate(order):
+            start = int(window) * world * micros
+            batches = self._batches[start : start + world * micros]
+            count = sum(self.dataset.sample_length(index) for batch in batches for index in batch)
+            for micro in range(micros):
+                slot = micro * world + self.rank
+                valid = slot < len(batches)
+                batch = batches[slot] if valid else batches[0]
+                plan = BatchPlan(self.epoch, update, micro, micros, count)
+                yield [PlannedIndex(index, plan, valid) for index in batch]

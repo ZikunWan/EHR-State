@@ -3,10 +3,11 @@ from __future__ import annotations
 import math
 
 import torch
+from torch.utils.checkpoint import checkpoint
 
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.next_token_decoder import NextTimePointPredictionHead
-from ehr_state.models.objectives import ValueRankingHead, ValueUnitHead
+from ehr_state.models.objectives import ValueRankingHead, ValueUnitHead, ranking_kl_loss
 from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
 
 
@@ -20,6 +21,7 @@ class EHRStateForPretraining(PrecomputedEmbeddingAdapter):
         *,
         event_vocab_size: int,
         ntp_time_scale_days: float = 1.0 / 1440.0,
+        ranking_microbatch_samples: int = 0,
         ranking_dim: int = 256,
         ranking_student_temperature: float = 0.1,
         ranking_target_temperature: float = 1.0,
@@ -32,6 +34,7 @@ class EHRStateForPretraining(PrecomputedEmbeddingAdapter):
         if not math.isfinite(ntp_time_scale_days) or ntp_time_scale_days <= 0:
             raise ValueError("ntp_time_scale_days must be finite and positive")
         self.ntp_time_scale_days = float(ntp_time_scale_days)
+        self.ranking_microbatch_samples = ranking_microbatch_samples
         self.ntp = NextTimePointPredictionHead(
             config.dim,
             event_vocab_size,
@@ -80,11 +83,51 @@ class EHRStateForPretraining(PrecomputedEmbeddingAdapter):
         }
 
     def _value_ranking(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
+        if self.ranking_microbatch_samples:
+            return {"loss": self._chunked_ranking_loss(batch)}
         hidden, _ = self.encode(batch)
         return self.value_ranking(
             hidden[0, batch["packed_query_positions"]],
             batch["bin_labels"],
             group_count=int(batch["group_count"]),
+        )
+
+    def _chunked_ranking_loss(self, batch: dict[str, torch.Tensor]) -> torch.Tensor:
+        """Checkpoint each chunk while computing the KL over complete 32-patient groups."""
+        width = self.ranking_microbatch_samples
+        lengths = batch["sequence_lengths"]
+        offsets = batch["cu_seqlens"].tolist()
+        features = []
+        for start in range(0, len(lengths), width):
+            stop = min(start + width, len(lengths))
+            left, right = offsets[start], offsets[stop]
+            part = {
+                key: batch[key][:, left:right]
+                for key in (
+                    "item_ids",
+                    "unit_ids",
+                    "value_text_ids",
+                    "times",
+                    "numeric_values",
+                    "numeric_mask",
+                    "type_ids",
+                    "seq_mask",
+                )
+            }
+            part["cu_seqlens"] = batch["cu_seqlens"][start : stop + 1] - left
+            part["packed_max_seqlen"] = lengths[start:stop].max().to(torch.int32)
+            part["packed_query_positions"] = part["cu_seqlens"][1:].long() - 1
+            output = (
+                checkpoint(self._value_ranking_features, part, use_reentrant=False)
+                if self.training
+                else self._value_ranking_features(part)
+            )
+            features.append(output["features"])
+        return ranking_kl_loss(
+            torch.cat(features).reshape(batch["group_count"], 32, -1),
+            batch["bin_labels"].reshape(batch["group_count"], 32),
+            student_temperature=self.value_ranking.student_temperature,
+            target_temperature=self.value_ranking.target_temperature,
         )
 
     def _value_unit(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
@@ -104,14 +147,17 @@ class EHRStateForPretraining(PrecomputedEmbeddingAdapter):
     def forward(
         self,
         objective: str,
-        batch: dict[str, torch.Tensor],
-    ) -> dict[str, torch.Tensor]:
+        batch: dict,
+    ) -> dict:
+        """Evaluate one objective, or each objective in a joint Trainer batch."""
         methods = {
             "ntp": self._ntp,
             "value_ranking": self._value_ranking,
             "value_ranking_features": self._value_ranking_features,
             "value_unit": self._value_unit,
         }
+        if objective == "joint":
+            return {name: methods[name](inputs) for name, inputs in batch.items()}
         if objective not in methods:
             raise ValueError(f"Unknown pretraining objective: {objective}")
         return methods[objective](batch)
