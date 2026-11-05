@@ -122,6 +122,8 @@ def load_config(path: str | Path, model_config: str | Path | None = None) -> dic
         with model_path.open(encoding="utf-8") as handle:
             config["model"] = yaml.safe_load(handle) or {}
         config["model_config"] = str(model_path)
+    if "model_config" in config and not config.get("model"):
+        raise ValueError("Provide a model definition in model_config or pass --model-config.")
     return resolve_runtime_config(_resolve_paths(config, config_path.parent))
 
 

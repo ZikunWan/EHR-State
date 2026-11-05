@@ -1,4 +1,4 @@
-model_config: 100m_age_rope.yaml
+model_config: null  # Set a local model YAML path or pass --model-config.
 
 data:
   # Directory produced by prepare_sharded_training, not layer2 itself.

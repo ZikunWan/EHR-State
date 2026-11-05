@@ -48,6 +48,6 @@ training:
   log_every: 20
   workers: 2
   seed: 42
-model_config: 100m_age_rope.yaml
+model_config: null  # Set a local model YAML path or pass --model-config.
 output:
   run_dir: ../../outputs/joint_age_stage2

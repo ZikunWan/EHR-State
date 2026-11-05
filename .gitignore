@@ -25,3 +25,4 @@ outputs/
 checkpoints/
 wandb/
 configs/*_local.yaml
+/configs/*_age_rope.yaml

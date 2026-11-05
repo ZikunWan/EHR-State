@@ -16,14 +16,15 @@ Each server needs GitHub access for the SSH clone. To update an existing checkou
 
 ## Configure and run
 
-The YAML files in `configs/` are editable examples. Model definitions for the 100M, 1B, and 4B age-RoPE family are in `configs/*_age_rope.yaml`. Set cache and output paths in a local copy of a training YAML. Relative paths resolve from the YAML file's directory. Keep machine-specific copies out of Git using the ignored `*_local.yaml` suffix.
+The YAML files in `configs/` are editable run templates. For pretraining, supply a local architecture YAML through `model_config` or `--model-config`. Set cache and output paths in a local copy of the training YAML. Paths set in the YAML resolve from its directory. Keep machine-specific copies out of Git using the ignored `*_local.yaml` suffix. Publish each released checkpoint with its `resolved_config.json`.
 
 For NTP pretraining:
 
 ```bash
 cp configs/pretrain_ntp.yaml configs/pretrain_ntp_local.yaml
-# Edit model_config, data.sequence_cache, training, and output.run_dir.
-GPU_IDS=0,1,2,3,4,5,6,7 bash scripts/pretraining/pretrain.sh configs/pretrain_ntp_local.yaml
+# Edit data.sequence_cache, training, and output.run_dir.
+GPU_IDS=0,1,2,3,4,5,6,7 bash scripts/pretraining/pretrain.sh \
+  configs/pretrain_ntp_local.yaml --model-config /path/to/model.yaml
 ```
 
 `training.epochs` determines the available sampler updates. The optional `training.max_steps` stops a run at an exact update count within those epochs. For a capped run, use `learning_rate_schedule_unit: steps` and set `learning_rate_warmup_steps` explicitly. ZeRO checkpoints are saved at `training.checkpoint_every`; rerunning the same command resumes from the latest complete checkpoint.
