@@ -21,7 +21,7 @@ Each launcher takes the path to a run configuration. Set cache and output paths 
 Run NTP pretraining with the configuration for your experiment.
 
 ```bash
-GPU_IDS=0,1,2,3,4,5,6,7 bash scripts/pretraining/pretrain.sh \
+GPU_IDS=0,1,2,3,4,5,6,7 bash scripts/pretrain.sh \
   /path/to/pretrain_ntp.yaml --model-config /path/to/model.yaml
 ```
 
