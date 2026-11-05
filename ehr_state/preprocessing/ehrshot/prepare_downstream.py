@@ -18,6 +18,7 @@ from ehr_state.datasets.ehrshot.task_info import get_task_info
 from ehr_state.models.objectives import TASK_CLASSIFICATION
 from ehr_state.preprocessing.build_sequence_cache import normalize_text
 from ehr_state.preprocessing.embed_semantics import encode_texts
+from ehr_state.preprocessing.ehrshot.generate_patient_ehr import code_description, load_code_descriptions
 
 _DATASET = None
 _COMPONENT_VOCAB = None
@@ -30,7 +31,7 @@ def _init_worker(patient_dir: str, code_mapping_path: str, component_vocab: dict
     dataset.ehr_dir = patient_dir
     dataset.patient_cache_size = 1
     dataset._patient_cache = OrderedDict()
-    dataset.code_2_description = json.loads(Path(code_mapping_path).read_text())
+    dataset.code_2_description = load_code_descriptions(code_mapping_path)
     dataset.code_2_description.update(AGGREGATED_MAPPING)
     _DATASET = dataset
     _COMPONENT_VOCAB = component_vocab
@@ -159,7 +160,7 @@ def prepare(args: argparse.Namespace) -> None:
         for path in (args.train_samples, args.validation_samples, args.test_samples)
     ]
     patient_ids = sorted(set(pd.concat(frames, ignore_index=True)["patient_id"]))
-    code_mapping = json.loads(args.code_mapping.read_text())
+    code_mapping = load_code_descriptions(args.code_mapping)
     code_mapping.update(AGGREGATED_MAPPING)
     observed_codes = set()
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
@@ -180,9 +181,9 @@ def prepare(args: argparse.Namespace) -> None:
     component_texts = {value: value for value in ehrshot_components}
     component_texts.update(
         {
-            code: normalize_text(code_mapping[code]) or code
+            code: normalize_text(code_description(code, code_mapping)) or code
             for code in observed_codes
-            if code in code_mapping
+            if code_description(code, code_mapping) is not None
         }
     )
     next_id = int(adapter["embedding_matrix"].size(0))

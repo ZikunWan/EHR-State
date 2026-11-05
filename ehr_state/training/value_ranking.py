@@ -119,6 +119,14 @@ class ContinuousRankingDataset(Dataset):
     def __len__(self) -> int:
         return len(self.queries) * self.groups_per_query
 
+    def _history(self, index, anchor):
+        start = max(0, int(anchor) + 1 - self.max_events)
+        stop = int(anchor) + 1
+        if hasattr(self.sequences, "get_window"):
+            return self.sequences.get_window(int(index), start, stop)
+        sequence = self.sequences[int(index)]
+        return {field: sequence[field][start:stop] for field in SEQUENCE_FIELDS}
+
     def __getitem__(self, index: int) -> dict:
         if hasattr(self, "prepared_groups"):
             rng = random.Random(f"{self.seed}:{self.epoch}:{index}")
@@ -127,17 +135,11 @@ class ContinuousRankingDataset(Dataset):
             per_bin = 32 // len(bins)
             for bin_id, members in enumerate(bins):
                 for sequence_index, anchor, target_value in rng.sample(members, per_bin):
-                    sequence = self.sequences[int(sequence_index)]
-                    start = max(0, int(anchor) + 1 - self.max_events)
-                    rows = list(range(start, int(anchor) + 1))
-                    sample = {
-                        field: [sequence[field][row] for row in rows]
-                        for field in SEQUENCE_FIELDS
-                    }
+                    sample = self._history(sequence_index, anchor)
                     sample.update(
-                        query_item_id=int(sequence["item_ids"][int(anchor)]),
-                        query_unit_id=int(sequence["unit_ids"][int(anchor)]),
-                        query_time=float(sequence["times"][int(anchor)]),
+                        query_item_id=int(sample["item_ids"][-1]),
+                        query_unit_id=int(sample["unit_ids"][-1]),
+                        query_time=float(sample["times"][-1]),
                         continuous_label=float(target_value),
                         bin_label=bin_id,
                     )
@@ -152,16 +154,11 @@ class ContinuousRankingDataset(Dataset):
             patients = rng.sample(self.members[query][bin_id], per_bin)
             for sequence_index in patients:
                 anchor, _, target_value = rng.choice(self.observations[query][sequence_index])
-                sequence = self.sequences[sequence_index]
-                start = max(0, anchor + 1 - self.max_events)
-                rows = list(range(start, anchor + 1))
-                sample = {
-                    field: [sequence[field][row] for row in rows] for field in SEQUENCE_FIELDS
-                }
+                sample = self._history(sequence_index, anchor)
                 sample.update(
                     query_item_id=query[0],
                     query_unit_id=query[1],
-                    query_time=float(sequence["times"][anchor]),
+                    query_time=float(sample["times"][-1]),
                     continuous_label=float(target_value),
                     bin_label=bin_id,
                 )

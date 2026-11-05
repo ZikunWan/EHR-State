@@ -4,7 +4,7 @@ import random
 import pandas as pd
 from torch.utils.data import Dataset
 
-from ehr_state.datasets.pds.task_info import get_task_info
+from ehr_state.datasets.pds.task_info import SAE_TASK, get_task_info
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
 
@@ -12,6 +12,7 @@ class PDSDataset(Dataset):
     """PDS oncology clinical trial timeline dataset."""
 
     TASK_LABEL_FILES = {
+        SAE_TASK: f"{SAE_TASK}.csv",
         "severe_outcome": "severe_outcome.csv",
         "adverse_event_next_visit": "adverse_event_next_visit.csv",
     }

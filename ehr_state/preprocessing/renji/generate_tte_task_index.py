@@ -14,7 +14,8 @@ from tqdm.auto import tqdm
 DEFAULT_DEATH_HORIZON_DAYS = 365
 TACROLIMUS_EVENT_LABEL_COLUMN = "他克莫司浓度_label"
 TACROLIMUS_STAGE_SPECS = (
-    {"stage_id": 0, "start_day": 0.0, "end_day": 31.0, "num_bins": 31},
+    # Excluded from the benchmark at the user's request; retain for historical reference.
+    # {"stage_id": 0, "start_day": 0.0, "end_day": 31.0, "num_bins": 31},
     {"stage_id": 1, "start_day": 31.0, "end_day": 181.0, "num_bins": 150},
     {"stage_id": 2, "start_day": 181.0, "end_day": 366.0, "num_bins": 185},
 )

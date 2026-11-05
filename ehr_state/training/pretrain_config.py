@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 
 TRAINING_DEFAULTS = {
@@ -13,6 +14,7 @@ TRAINING_DEFAULTS = {
     "gradient_accumulation_steps": 1,
     "learning_rate_schedule_unit": "steps",
     "learning_rate_warmup_fraction": 0.02,
+    "learning_rate_decay_fraction": 0.20,
     "max_tokens_per_gpu": 8192,
     "max_samples_per_gpu": 32,
     "global_targets_per_step": None,
@@ -27,6 +29,7 @@ TRAINING_DEFAULTS = {
     "minimum_learning_rate": 0.0,
     "max_grad_norm": 1.0,
     "checkpoint_every": 500,
+    "keep_all_checkpoints": False,
     "log_every": 20,
     "workers": 4,
     "seed": 42,
@@ -41,15 +44,26 @@ def resolve_runtime_config(config: dict) -> dict:
         raise ValueError("training.backend must be deepspeed or torch")
     if training["precision"] not in {"bf16", "fp32"}:
         raise ValueError("training.precision must be bf16 or fp32")
+    if not isinstance(training["keep_all_checkpoints"], bool):
+        raise ValueError("training.keep_all_checkpoints must be boolean")
     if training["activation_checkpointing"] not in {False, True, "auxiliary"}:
         raise ValueError(
             "training.activation_checkpointing must be false, true, or 'auxiliary'"
         )
     epochs = training["epochs"]
     pretraining = {"ntp_mode": "causal_window", **config.get("pretraining", {})}
+    time_weight = pretraining.get("ntp_time_loss_weight", 0.0)
+    time_scale = pretraining.get("ntp_time_scale_days", 1.0 / 1440.0)
+    for name, value in (("ntp_time_loss_weight", time_weight), ("ntp_time_scale_days", time_scale)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"pretraining.{name} must be a finite number")
+    if time_weight < 0 or time_scale <= 0:
+        raise ValueError("Time-loss weight must be nonnegative and time scale positive")
     ntp_mode = pretraining["ntp_mode"]
     if ntp_mode not in {"masked_timepoint", "causal_window"}:
         raise ValueError("pretraining.ntp_mode must be masked_timepoint or causal_window")
+    if time_weight and ntp_mode != "causal_window":
+        raise ValueError("Time prediction requires causal_window NTP without future-time input")
     if training["batch_sampler"] not in {"token_budget", "fixed", "packed"}:
         raise ValueError("training.batch_sampler must be token_budget, fixed, or packed")
     if training["batch_sampler"] in {"fixed", "packed"} and ntp_mode != "causal_window":
@@ -95,8 +109,18 @@ def resolve_runtime_config(config: dict) -> dict:
         raise ValueError("learning_rate must be positive and weight_decay nonnegative")
     if not 0 <= training["learning_rate_warmup_start"] <= training["learning_rate"]:
         raise ValueError("learning_rate_warmup_start must be between zero and the peak learning rate")
-    if training["learning_rate_schedule"] not in {"constant", "cosine", "linear"}:
-        raise ValueError("learning_rate_schedule must be constant, cosine, or linear")
+    if training["learning_rate_schedule"] not in {"constant", "cosine", "linear", "warmup_constant_decay"}:
+        raise ValueError("Unsupported learning_rate_schedule")
+    if training["learning_rate_schedule"] == "warmup_constant_decay":
+        decay = training["learning_rate_decay_fraction"]
+        if not isinstance(decay, (float, int)) or isinstance(decay, bool) or not 0 < decay <= 1:
+            raise ValueError("learning_rate_decay_fraction must be in (0, 1]")
+        if training["learning_rate_warmup_fraction"] + decay > 1:
+            raise ValueError("Warmup and decay fractions must sum to at most one")
+        if training["learning_rate_schedule_unit"] != "targets" or training["backend"] != "deepspeed":
+            raise ValueError("warmup_constant_decay requires DeepSpeed target-progress scheduling")
+        if not 0 <= training["minimum_learning_rate"] <= training["learning_rate"]:
+            raise ValueError("Minimum learning rate must lie between zero and peak")
     if ntp_mode != "causal_window" and training["gradient_accumulation_steps"] != 1:
         raise ValueError("Explicit accumulation is only supported for causal-window NTP")
     if "zero_stage" in training:
@@ -179,8 +203,13 @@ def resume_signature(config: dict, data_identity: dict, world_size: int) -> dict
         "learning_rate_warmup_fraction",
     )
     optimizer = {key: training[key] for key in optimizer_keys}
+    if training.get("spread_finite_auxiliary", False):
+        optimizer["spread_finite_auxiliary"] = True
     if training["learning_rate_schedule"] == "cosine":
         optimizer["steps"] = training["steps"]
+    elif training["learning_rate_schedule"] == "warmup_constant_decay":
+        optimizer.update(epochs=training["epochs"],
+                         learning_rate_decay_fraction=training["learning_rate_decay_fraction"])
     return dict(
         model=config.get("model", {}),
         pretraining=config.get("pretraining", {}),

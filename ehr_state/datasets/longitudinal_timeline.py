@@ -10,18 +10,17 @@ from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences
 
 
 class LongitudinalTimelineSequences(ShardedTimelineSequences):
-    """Merge all indexed segments for one patient on a demographic age clock.
+    """Merge indexed segments on an age clock using the adapter's boundaries.
 
-    MIMIC ages are derived from anchor age/year (year precision). eICU ages are
-    integer or censored years; separate admissions with unresolved order are
-    placed sequentially by the prepared index. Times are days since estimated
-    birth and are never reset at an encounter or stay boundary.
+    MIMIC sequences span a patient's admissions. New eICU sequences span only
+    one hospital admission, aligning its ICU stays by hospital-relative offsets.
+    Legacy patient adapters remain readable for reproducibility.
     """
 
     def __init__(self, directory, *, split, cached_shards=2):
         super().__init__(directory, split=split, cached_shards=cached_shards)
-        if self.metadata.get("sequence_granularity") != "patient" or self.metadata.get("time_unit") != "days":
-            raise ValueError("Expected a patient-longitudinal age-days adapter")
+        if self.metadata.get("sequence_granularity") not in {"patient", "mixed"} or self.metadata.get("time_unit") != "days":
+            raise ValueError("Expected a segmented age-days adapter")
         self.segments = pd.read_csv(
             self.directory / "segments.csv",
             dtype={"file": str, "sequence_id": str, "source_sequence_id": str},

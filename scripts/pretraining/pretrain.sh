@@ -5,11 +5,12 @@ config_path="${1:-configs/pretrain_ntp.yaml}"
 shift || true
 gpu_ids="${GPU_IDS:-0,1,2,3,4,5,6,7}"
 deepspeed_bin="${DEEPSPEED_BIN:-deepspeed}"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+unset WANDB_SERVICE _WANDB_SERVICE
 
 exec "${deepspeed_bin}" \
   --include "localhost:${gpu_ids}" \
-  --module \
   --no_local_rank \
-  ehr_state.training.pretrain \
+  "${script_dir}/pretrain_wandb.py" \
   --config "${config_path}" \
   "$@"

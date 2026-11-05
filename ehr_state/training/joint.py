@@ -23,16 +23,19 @@ class ObjectiveSchedule:
     value_ranking: float = 0.1
     mts: float = 0.2
     value_unit: float = 0.01
+    generative: float = 0.0
     ntp_only_steps: int = 1_000
     value_ranking_warmup_steps: int = 2_166
     value_unit_warmup_steps: int = 2_166
+    generative_warmup_steps: int = 1_000
 
     def __post_init__(self) -> None:
-        weights = (self.ntp, self.value_ranking, self.mts, self.value_unit)
+        weights = (self.ntp, self.value_ranking, self.mts, self.value_unit, self.generative)
         warmups = (
             self.ntp_only_steps,
             self.value_ranking_warmup_steps,
             self.value_unit_warmup_steps,
+            self.generative_warmup_steps,
         )
         if self.ntp <= 0 or any(weight < 0 for weight in weights):
             raise ValueError("NTP weight must be positive and auxiliary weights non-negative")
@@ -54,6 +57,7 @@ class ObjectiveSchedule:
             "value_ranking": warmed(self.value_ranking, self.value_ranking_warmup_steps),
             "mts": self.mts,
             "value_unit": warmed(self.value_unit, self.value_unit_warmup_steps),
+            "generative": warmed(self.generative, self.generative_warmup_steps),
         }
 
 
@@ -98,13 +102,28 @@ class CyclingLoader:
     def __init__(self, loader: Iterable) -> None:
         self.loader = loader
         self.iterator = None
+        self.consumed_batches = 0
+        self.cycle = not getattr(loader.dataset, "finite", False)
+        self.initial_generator_state = None
+
+    @property
+    def exhausted(self) -> bool:
+        return not self.cycle and self.consumed_batches >= len(self.loader)
 
     def next(self):
+        if self.exhausted:
+            raise StopIteration
+
         if self.iterator is None:
+            generator = getattr(self.loader, "generator", None)
+            if generator is not None:
+                self.initial_generator_state = generator.get_state().tolist()
             self.iterator = iter(self.loader)
         try:
-            return next(self.iterator)
+            batch = next(self.iterator)
         except StopIteration:
+            if not self.cycle:
+                raise
             sampler = getattr(self.loader, "sampler", None)
             if hasattr(sampler, "set_epoch"):
                 epoch = int(getattr(sampler, "epoch", 0)) + 1
@@ -113,7 +132,37 @@ class CyclingLoader:
             if hasattr(dataset, "set_epoch"):
                 dataset.set_epoch(int(getattr(dataset, "epoch", 0)) + 1)
             self.iterator = iter(self.loader)
-            return next(self.iterator)
+            self.consumed_batches = 0
+            batch = next(self.iterator)
+        self.consumed_batches += 1
+        return batch
+
+    def state_dict(self) -> dict:
+        return dict(
+            consumed_batches=self.consumed_batches,
+            cycle=self.cycle,
+            initial_generator_state=self.initial_generator_state,
+            epoch=int(getattr(self.loader.dataset, "epoch", 0)),
+            sampler_epoch=int(getattr(self.loader.sampler, "epoch", 0)),
+        )
+
+    def load_state_dict(self, state: dict) -> None:
+        if state.get("cycle", self.cycle) != self.cycle:
+            raise ValueError("Loader cycling policy changed on resume")
+        if not self.cycle and not 0 <= int(state["consumed_batches"]) <= len(self.loader):
+            raise ValueError("Invalid finite loader cursor")
+        self.initial_generator_state = state.get("initial_generator_state")
+        generator = getattr(self.loader, "generator", None)
+        if generator is not None and self.initial_generator_state is not None:
+            generator.set_state(torch.tensor(self.initial_generator_state, dtype=torch.uint8))
+        if hasattr(self.loader.dataset, "set_epoch"):
+            self.loader.dataset.set_epoch(state["epoch"])
+        if hasattr(self.loader.sampler, "set_epoch"):
+            self.loader.sampler.set_epoch(state["sampler_epoch"])
+        self.iterator = iter(self.loader)
+        self.consumed_batches = int(state["consumed_batches"])
+        for _ in range(self.consumed_batches):
+            next(self.iterator)
 
 
 class JointTrainer:
@@ -210,6 +259,10 @@ class JointTrainer:
             "schedule": asdict(self.schedule),
             "gradient_scales": self.gradient_scales,
             "balanced_objectives": sorted(self._balanced_objectives),
+            "finite_loader_cursors": {
+                name: loader.state_dict()
+                for name, loader in self.loaders.items() if not loader.cycle
+            },
         }
         ntp_sampler = self.loaders["ntp"].loader.batch_sampler
         if hasattr(ntp_sampler, "state_dict"):
@@ -273,17 +326,21 @@ class JointTrainer:
         ntp_sampler = self.loaders["ntp"].loader.batch_sampler
         if "sampler" in payload and hasattr(ntp_sampler, "load_state_dict"):
             ntp_sampler.load_state_dict(payload["sampler"])
+        for name, state in payload.get("finite_loader_cursors", {}).items():
+            self.loaders[name].load_state_dict(state)
         self.start_step = int(payload["step"])
         return self.start_step
+
+    def available_weights(self, weights: dict[str, float]) -> dict[str, float]:
+        return {name: weight for name, weight in weights.items()
+                if weight != 0 and name in self.loaders and not self.loaders[name].exhausted}
 
     def _objective_outputs(
         self, weights: dict[str, float]
     ) -> tuple[dict[str, dict[str, torch.Tensor]], BatchPlan | None]:
         outputs = {}
         ntp_plan = None
-        for objective, weight in weights.items():
-            if weight == 0 or objective not in self.loaders:
-                continue
+        for objective, weight in self.available_weights(weights).items():
             batch = _move(self.loaders[objective].next(), self.device)
             raw_plan = batch.pop("batch_plan", None)
             if objective == "ntp" and raw_plan is not None:
@@ -353,6 +410,11 @@ class JointTrainer:
             student_temperature=head.student_temperature,
             target_temperature=head.target_temperature,
         )
+        finite = torch.isfinite(loss).to(torch.int32)
+        if torch.distributed.is_initialized():
+            torch.distributed.all_reduce(finite, op=torch.distributed.ReduceOp.MIN)
+        if not finite.item():
+            raise FloatingPointError("Nonfinite VR loss on at least one rank")
         feature_grad = torch.autograd.grad(loss, features)[0].detach()
         loss_value = float(loss.detach())
         scale = weight * self.gradient_scales.get("value_ranking", 1.0)
@@ -373,11 +435,7 @@ class JointTrainer:
     def _deepspeed_objective_step(
         self, weights: dict[str, float]
     ) -> tuple[dict[str, float], dict[str, float], float, BatchPlan | None]:
-        names = [
-            name
-            for name, weight in weights.items()
-            if weight != 0 and name in self.loaders
-        ]
+        names = list(self.available_weights(weights))
         objective_losses: dict[str, float] = {}
         active_weights = {name: weights[name] for name in names}
         total_loss = 0.0
@@ -405,6 +463,11 @@ class JointTrainer:
                 self.device.type, dtype=torch.bfloat16, enabled=self.precision == "bf16"
             ):
                 output = self.model(objective, batch)
+            finite = torch.isfinite(output["loss"]).to(torch.int32)
+            if torch.distributed.is_initialized():
+                torch.distributed.all_reduce(finite, op=torch.distributed.ReduceOp.MIN)
+            if not finite.item():
+                raise FloatingPointError(f"Nonfinite {objective} loss on at least one rank")
             if objective == "ntp" and ntp_plan is not None and "loss_sum" in output:
                 world_size = torch.distributed.get_world_size()
                 output["loss"] = output["loss_sum"] * world_size / ntp_plan.global_targets

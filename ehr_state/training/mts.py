@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import random
 from bisect import bisect_right
 
@@ -153,16 +154,41 @@ class MTSDataset(Dataset):
     def __getitem__(self, index: int) -> dict:
         record = self._record(index)
         sequence = self._sequence(record)
-        cutoff = self._cutoff(record, sequence)
-        if cutoff == 0:
+        cutoff = (len(sequence["event_ids"]) if "event_ranges" in record
+                  else self._cutoff(record, sequence))
+        available = np.arange(cutoff)
+        if "input_idx_ranges" in record:
+            source = np.asarray(sequence["source_indices"][:cutoff], dtype=np.int64)
+            selected = source == -1  # Keep the age anchor outside the source event ranges.
+            for part in str(record["input_idx_ranges"]).split(";"):
+                if part.strip():
+                    bounds = part.strip().split("-", 1)
+                    start, stop = int(bounds[0]), int(bounds[-1])
+                    if start < 0 or stop < start:
+                        raise ValueError(f"Invalid input_idx_ranges: {record['input_idx_ranges']!r}")
+                    selected |= (source >= start) & (source <= stop)
+            available = available[selected]
+        if "event_ranges" in record:
+            source = np.asarray(sequence["source_indices"][:cutoff], dtype=np.int64)
+            selected = source == -1  # Synthetic birth anchor for age RoPE.
+            for start, stop in json.loads(record["event_ranges"]):
+                if start < 0 or stop < start:
+                    raise ValueError(f"Invalid event_ranges: {record['event_ranges']!r}")
+                selected |= (source >= start) & (source <= stop)
+            available = available[selected]
+            if "cutoff_time_ns" in record and int(record["cutoff_time_ns"]) >= 0:
+                start_seconds = float(np.datetime64(sequence["start_time"], "s").astype(np.int64))
+                event_seconds = start_seconds + np.asarray(sequence["times"])[available] * 86400.0
+                available = available[event_seconds <= int(record["cutoff_time_ns"]) / 1e9 + 1]
+        if not len(available):
             raise ValueError(f"Empty MTS context for record {index}")
         seed = f"{self.seed}:{self.epoch if self.training else 0}:{index}"
-        retained = event_thinning_indices(
-            cutoff,
+        retained = available[event_thinning_indices(
+            len(available),
             self.max_events,
             recent_fraction=self.recent_fraction,
             rng=random.Random(seed),
-        )
+        )]
         sample = {field: [sequence[field][row] for row in retained] for field in SEQUENCE_FIELDS}
         sample.update(
             task_id=int(record["task_id"]),

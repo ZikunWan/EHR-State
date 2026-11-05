@@ -175,9 +175,13 @@ class CausalWindowDataset(Dataset):
         *,
         seed: int = 0,
         recent_events: int | None = None,
+        time_unit: str = "days",
     ) -> None:
         if max_events < 1 or recent_events is not None:
             raise ValueError("Causal windows require max_events > 0 and no history resampling")
+        if time_unit not in {"days", "hours"}:
+            raise ValueError("Causal time targets require days or hours")
+        self.time_unit = time_unit
         self.sequences = sequences
         self.max_events = max_events
         lengths = (
@@ -216,6 +220,13 @@ class CausalWindowDataset(Dataset):
         end = start + self.sample_length(index)
         result = {field: sample[field][start:end] for field in SEQUENCE_FIELDS}
         result["next_event_ids"] = sample["event_ids"][start + 1 : end + 1]
+        # Difference before collation casts attained ages to float32: at old ages,
+        # float32 subtraction can erase real sub-minute event intervals.
+        times = np.asarray(sample["times"][start : end + 1], dtype=np.float64)
+        intervals = np.diff(times) / (24.0 if self.time_unit == "hours" else 1.0)
+        if not np.isfinite(intervals).all() or (intervals < 0).any():
+            raise ValueError("Next-event intervals must be finite and nonnegative")
+        result["next_delta_times"] = intervals
         result["dataset_id"] = int(self.dataset_ids[index])
         return result
 
@@ -272,6 +283,14 @@ def collate_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
             if sample.get("target_weight", 1.0):
                 labels[row, : len(values)] = values
         result["next_event_ids"] = labels
+        if "next_delta_times" in batch[0]:
+            intervals = torch.zeros(len(batch), max_length, dtype=torch.float32)
+            for row, sample in enumerate(batch):
+                values = torch.as_tensor(sample["next_delta_times"], dtype=torch.float32)
+                if len(values) != len(sample["event_ids"]):
+                    raise ValueError("Each causal input requires one next-event interval")
+                intervals[row, : len(values)] = values
+            result["next_delta_times"] = intervals
     if "batch_plan" in batch[0]:
         plan = batch[0]["batch_plan"]
         if any(sample.get("batch_plan") != plan for sample in batch):
@@ -333,6 +352,11 @@ def collate_packed_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
             values = torch.full_like(values, -100)
         labels.append(values)
     result["next_event_ids"] = torch.cat(labels).unsqueeze(0)
+    if "next_delta_times" in batch[0]:
+        intervals = [torch.as_tensor(s["next_delta_times"], dtype=torch.float32) for s in batch]
+        if any(len(values) != int(length) for values, length in zip(intervals, lengths, strict=True)):
+            raise ValueError("Each causal input requires one next-event interval")
+        result["next_delta_times"] = torch.cat(intervals).unsqueeze(0)
     if "dataset_id" in batch[0]:
         result["dataset_ids"] = torch.tensor([sample["dataset_id"] for sample in batch])
     plan = batch[0]["batch_plan"]

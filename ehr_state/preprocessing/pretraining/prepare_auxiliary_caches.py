@@ -10,12 +10,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import torch
-import yaml
 from tqdm import tqdm
 
 from ehr_state.datasets.sharded_timeline import ShardedTimelineSequences
 from ehr_state.training.value_ranking import ContinuousRankingDataset
-
 
 CCS_LABELS = [
     "infectious and parasitic diseases",
@@ -54,10 +52,7 @@ def _sequence_maps(index_path: Path, mimic_index_path: Path):
         for index, row in frame.loc[frame["dataset"].eq("eicu")].iterrows()
     }
     mimic_frame = pd.read_csv(mimic_index_path, dtype={"subject_id": str})
-    mimic = {
-        row.subject_id: (index, int(row.row_count))
-        for index, row in mimic_frame.iterrows()
-    }
+    mimic = {row.subject_id: (index, int(row.row_count)) for index, row in mimic_frame.iterrows()}
     return mimic, eicu
 
 
@@ -82,7 +77,9 @@ def _classification_specs(mimic_files: list[Path], eicu_files: list[Path]):
             if path.stem in {"mortality", "long_term_mortality", "readmission"}:
                 labels = [f"No {_humanize(path.stem)}", f"Yes {_humanize(path.stem)}"]
         keys = [f"{name}:{index}" for index in range(count)]
-        texts.update({key: f"{_humanize(name)}: {label}" for key, label in zip(keys, labels)})
+        texts.update(
+            {key: f"{_humanize(name)}: {label}" for key, label in zip(keys, labels, strict=True)}
+        )
         definitions.append((path, "eicu", len(specs), task_type, count))
         specs.append({"name": name, "type": task_type, "prototype_keys": keys})
     return specs, texts, definitions
@@ -93,11 +90,20 @@ def _tte_specs(files: list[tuple[Path, str]], offset: int):
     for path, dataset in sorted(files, key=lambda pair: (pair[1], pair[0].name)):
         prefix = "mimic" if dataset == "mimic" else "eicu"
         name = f"{prefix}_{path.stem}"
-        horizon = pd.read_csv(path, usecols=["horizon_days"])["horizon_days"].max()
-        bins = max(1, int(math.ceil(float(horizon))))
+        horizon = float(pd.read_csv(path, usecols=["horizon_days"])["horizon_days"].max())
+        if not math.isfinite(horizon) or horizon <= 0:
+            raise ValueError(f"{path}: horizon_days must be finite and positive")
+        bin_width_days = min(1.0, horizon)
+        bins = max(1, math.ceil(horizon / bin_width_days))
         key = f"{name}:event"
         specs.append(
-            {"name": name, "type": "tte", "prototype_keys": [key], "num_bins": bins}
+            {
+                "name": name,
+                "type": "tte",
+                "prototype_keys": [key],
+                "num_bins": bins,
+                "time_bin_width_days": bin_width_days,
+            }
         )
         texts[key] = f"Time to {_humanize(path.stem).removeprefix('Time to ')}"
         definitions.append((path, dataset, offset + len(specs) - 1, "tte", bins))
@@ -176,7 +182,9 @@ def _build_mts(
         if dataset == "mimic":
             usecols = ["subject_id", "prediction_time"]
             usecols += ["label"] if task_type != "tte" else ["time_to_event", "event_observed"]
-            iterator = pd.read_csv(path, usecols=usecols, dtype={"subject_id": str}, chunksize=250_000)
+            iterator = pd.read_csv(
+                path, usecols=usecols, dtype={"subject_id": str}, chunksize=250_000
+            )
         else:
             usecols = ["icustay_id", "obs_hours"]
             usecols += ["label"] if task_type != "tte" else ["time_to_event", "event_observed"]
@@ -220,10 +228,16 @@ def _build_mts(
                 if dataset == "mimic"
                 else chunk["label"].to_numpy(dtype=np.float32)
             )
+            if task_type == "tte":
+                # The hazard loss consumes bin counts; source CSV times are in days.
+                labels = labels / specs[task_id]["time_bin_width_days"]
             masks = np.zeros(len(chunk), dtype=np.uint32)
             if task_type == "multilabel":
                 masks = np.asarray(
-                    [sum(1 << int(value) for value in ast.literal_eval(raw)) for raw in chunk["label"]],
+                    [
+                        sum(1 << int(value) for value in ast.literal_eval(raw))
+                        for raw in chunk["label"]
+                    ],
                     dtype=np.uint32,
                 )
             observed = (
@@ -243,7 +257,11 @@ def _build_mts(
 
     task_types = {"classification": 0, "multilabel": 1, "tte": 2}
     payload = {
-        "metadata": {"task_specs": specs, "candidate_vocab": {}},
+        "metadata": {
+            "task_specs": specs,
+            "candidate_vocab": {},
+            "tte_label_time_unit": "bins",
+        },
         "train": {
             "columns": {name: np.concatenate(parts) for name, parts in columns.items()},
             "task_types": [task_types[spec["type"]] for spec in specs],
@@ -262,18 +280,29 @@ def _unit_registry():
 
     registry = pint.UnitRegistry(autoconvert_offset_to_baseunit=True)
     registry.define("cell = []")
+    # Equivalents remain distinct from moles; no universal valence is assumed.
+    registry.define("chemical_equivalent = [chemical_equivalent] = Eq")
+    registry.define("hpf = [high_power_field] = HPF")
     return registry
 
 
 def _parse_unit(registry, raw: str):
-    text = str(raw).strip().replace("µ", "u").replace("°", "deg")
+    text = str(raw).strip().replace("µ", "u").replace("μ", "u").replace("°", "deg")
+    text = text.replace("mcg", "ug").replace("mm Hg", "mmHg")
+    text = text.replace("MEQ", "mEq").replace("meq", "mEq").replace("MMOL", "mmol")
+    text = text.replace("mm3", "mm**3")
+    if text.startswith('/'):
+        text = '1'+text
     replacements = {
         "#": "cell",
-        "K/": "1000 cell/",
-        "k/": "1000 cell/",
-        "m/": "1000000 cell/",
-        "10^3/": "1000 cell/",
-        "10^6/": "1000000 cell/",
+        "K/": "kilocell/",
+        "k/": "kilocell/",
+        "m/": "megacell/",
+        "M/": "megacell/",
+        "10^3/": "kilocell/",
+        "10^6/": "megacell/",
+        "10^9/": "gigacell/",
+        "10^12/": "teracell/",
     }
     for source, target in replacements.items():
         if text.startswith(source):
@@ -282,57 +311,10 @@ def _parse_unit(registry, raw: str):
     return registry.parse_units(text)
 
 
-def _build_value_unit(sequence_dir: Path, output: Path) -> None:
-    registry = _unit_registry()
-    bins = json.loads((sequence_dir.parent / "layer2/numeric_bins.json").read_text())
-    adapter = torch.load(sequence_dir / "adapter.pt", map_location="cpu", weights_only=False)
-    vocabulary = adapter["metadata"]["component_vocab"]
-    grouped: dict[tuple[str, str], list[tuple[dict, float, float]]] = defaultdict(list)
-    for row in bins:
-        if row["code"] not in vocabulary or row["unit"] not in vocabulary:
-            continue
-        try:
-            unit = _parse_unit(registry, row["unit"])
-            zero = float((0 * unit).to_base_units().magnitude)
-            one = float((1 * unit).to_base_units().magnitude)
-            dimension = str((1 * unit).to_base_units().units)
-        except Exception:
-            continue
-        grouped[(row["code"], dimension)].append((row, one - zero, zero))
-    records, family_id, quantity_id = [], 0, 0
-    for (code, _), units in sorted(grouped.items()):
-        unique_units = {row["unit"] for row, _, _ in units}
-        if len(unique_units) < 2:
-            continue
-        references = sorted(
-            value
-            for value in {
-                round(scale * float(value) + offset, 8)
-                for row, scale, offset in units
-                for value in row["edges"]
-                if math.isfinite(float(value)) and scale * float(value) + offset > 0
-            }
-            if value > 0
-        )
-        if len(references) < 4:
-            continue
-        by_unit = {row["unit"]: (scale, offset) for row, scale, offset in units}
-        for reference in references[:100_000]:
-            for unit, (scale, offset) in by_unit.items():
-                records.append(
-                    {
-                        "family_id": family_id,
-                        "quantity_id": quantity_id,
-                        "item_id": int(vocabulary[code]),
-                        "unit_id": int(vocabulary[unit]),
-                        "raw_value": (reference - offset) / scale,
-                        "reference_value": reference,
-                    }
-                )
-            quantity_id += 1
-        family_id += 1
-    output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({"train": records}, output)
+def _build_value_unit(sequence_dir: Path, output: Path, *, loinc_root: Path) -> None:
+    from ehr_state.preprocessing.pretraining.value_unit_families import build_cache
+
+    build_cache(sequence_dir, output, loinc_root)
 
 
 def _build_ranking(sequence_dir: Path, output: Path) -> None:
@@ -359,6 +341,7 @@ def parse_args():
     parser.add_argument("--mimic-sequence-dir", type=Path, required=True)
     parser.add_argument("--tasks-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--loinc-root", type=Path, required=True)
     return parser.parse_args()
 
 
@@ -372,7 +355,7 @@ def main() -> int:
         args.output_dir / "mts.pt",
         args.output_dir / "prototype_texts.json",
     )
-    _build_value_unit(args.sequence_dir, args.output_dir / "value_unit.pt")
+    _build_value_unit(args.sequence_dir, args.output_dir / "value_unit.pt", loinc_root=args.loinc_root)
     _build_ranking(args.sequence_dir, args.output_dir / "value_ranking.pt")
     return 0
 

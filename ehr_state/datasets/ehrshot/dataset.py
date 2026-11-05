@@ -10,6 +10,7 @@ from torch.utils.data import Dataset
 from tqdm import tqdm
 
 from ehr_state.datasets.ehrshot.task_info import get_task_info
+from ehr_state.preprocessing.ehrshot.generate_patient_ehr import code_description, load_code_descriptions
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
 
 warnings.filterwarnings(
@@ -142,8 +143,7 @@ def _init_ehrshot_table_length_worker(root_dir, code_mapping_path):
     worker_dataset = EHRSHOTDataset.__new__(EHRSHOTDataset)
     worker_dataset.root_dir = root_dir
     worker_dataset.ehr_dir = os.path.join(root_dir, "patients")
-    with open(code_mapping_path, encoding="utf-8") as f:
-        worker_dataset.code_2_description = json.load(f)
+    worker_dataset.code_2_description = load_code_descriptions(code_mapping_path)
     worker_dataset.code_2_description.update(AGGREGATED_MAPPING)
     _TABLE_LENGTH_WORKER_DATASET = worker_dataset
 
@@ -367,8 +367,7 @@ class EHRSHOTDataset(Dataset):
 
     def get_code_mapping(self):
         # Load unified code-to-description mapping from JSON
-        with open(self.code_mapping_path, encoding="utf-8") as f:
-            self.code_2_description = json.load(f)
+        self.code_2_description = load_code_descriptions(self.code_mapping_path)
         self.code_2_description.update(AGGREGATED_MAPPING)
 
     def _load_context_groups(self, sample):
@@ -386,6 +385,7 @@ class EHRSHOTDataset(Dataset):
                     (context_slice["start"] >= visit_start) & (context_slice["start"] <= visit_end)
                 ]
         context_info = pd.concat([person_info, context_slice])
+        context_info = context_info.assign(_source_index=context_info.index)
         groups = []
         for name, group in context_info.groupby("omop_table"):
             group_records = group.to_dict(orient="records")
@@ -413,7 +413,7 @@ class EHRSHOTDataset(Dataset):
                 self._patient_cache.popitem(last=False)
         return patient_info
 
-    def structed_EHR_input_process(self, test_item, include_code=False):
+    def structed_EHR_input_process(self, test_item, include_code=False, include_source_index=False):
         context_info = self._load_context_groups(test_item)
 
         rows = []
@@ -426,7 +426,7 @@ class EHRSHOTDataset(Dataset):
 
             for item in group_data:
                 code = item["code"]
-                item_name = self.code_2_description.get(code, None)
+                item_name = code_description(code, self.code_2_description)
                 if item_name is None:
                     # Skip items whose code is not covered by code_2_description.
                     continue
@@ -473,10 +473,15 @@ class EHRSHOTDataset(Dataset):
                         "Category": event_name if event_name else "unknown",
                     }
                 )
+                if include_source_index:
+                    rows[-1]["SourceIndex"] = (-1 if event_name.lower() == "person"
+                                                else int(item["_source_index"]))
 
         columns = ["Time", "Item", "Value", "Unit", "Category"]
         if include_code:
             columns.insert(1, "Code")
+        if include_source_index:
+            columns.append("SourceIndex")
         measurement_df = pd.DataFrame(rows, columns=columns)
         if not measurement_df.empty:
             measurement_df["Time"] = pd.to_datetime(measurement_df["Time"], errors="coerce")

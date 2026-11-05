@@ -1,18 +1,13 @@
 data:
   sequence_cache_format: sharded_parquet
-  sequence_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_longitudinal_age
-  ranking_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/auxiliary_longitudinal_age/value_ranking.pt
-  value_unit_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/auxiliary_longitudinal_age/value_unit.pt
-  mts_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/auxiliary_longitudinal_age/mts.pt
-  mts_sequence_cache: ../../input/cache/ehr_bench/patient/adapter_age_days
-  mts_recent_fraction: 1.0
-  semantic_embedding_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/auxiliary_longitudinal_age/semantic_embeddings.pt
-  mts_eicu_sequence_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_age_days
+  sequence_cache: ../../input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu
+  ranking_cache: ../../input/cache/timeline_mimic_iv_eicu/v5_diagnoses/auxiliary_patient_mimic_hospital_eicu/value_ranking.pt
+  value_unit_cache: ../../input/cache/timeline_mimic_iv_eicu/v5_diagnoses/auxiliary_patient_mimic_hospital_eicu/value_unit.pt
 pretraining:
   context_events: 4096
 objectives:
   ntp: 1.0
-  mts: 1.0
+  mts: 0.0
   value_ranking: 0.05
   value_unit: 0.005
   ntp_only_steps: 0
@@ -56,4 +51,3 @@ training:
 model_config: 100m_age_rope.yaml
 output:
   run_dir: ../../outputs/joint_age_stage2
-  initialize_from: ../../outputs/ntp_age_rope/model.safetensors

@@ -41,9 +41,9 @@ class PrecomputedEmbeddingAdapter(EHREncoder):
         item_ids = batch["item_ids"]
         unit_ids = batch["unit_ids"]
         hidden, mask = super().forward(
-            item_emb=self.component_embedding(item_ids),
-            unit_emb=self.component_embedding(unit_ids),
-            value_emb=self.component_embedding(batch["value_text_ids"]),
+            item_emb=batch["item_emb"] if "item_emb" in batch else self.component_embedding(item_ids),
+            unit_emb=batch["unit_emb"] if "unit_emb" in batch else self.component_embedding(unit_ids),
+            value_emb=batch["value_emb"] if "value_emb" in batch else self.component_embedding(batch["value_text_ids"]),
             times=batch["times"],
             numeric_values=batch["numeric_values"],
             numeric_mask=batch["numeric_mask"],

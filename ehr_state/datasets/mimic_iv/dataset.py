@@ -217,7 +217,7 @@ def build_timeline_rows(
             rate = _first_nonempty(item, ("rate",))
             if item_name and amount:
                 add_row(f"{item_name}_Amount", amount, item.get("amountuom"))
-            if item_name and rate:
+            elif item_name and rate:
                 add_row(f"{item_name}_Rate", rate, item.get("rateuom"))
             add_row("Patient Weight", _first_nonempty(item, ("patientweight",)), "kg")
         elif event_type == "microbiologyevents":

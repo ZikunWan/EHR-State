@@ -87,7 +87,7 @@ def value_unit_soft_kl_loss(
         raise ValueError("value-unit temperatures must be positive")
     identity = torch.eye(len(features), dtype=torch.bool, device=features.device)
     model_logits = features.float() @ features.float().T / embedding_temperature
-    log_reference = reference_values.float().clamp_min(1e-12).log()
+    log_reference = reference_values.float().clamp_min(torch.finfo(torch.float32).tiny).log()
     target_distance = (log_reference[:, None] - log_reference[None, :]).abs()
     different_family = family_ids[:, None].ne(family_ids[None, :])
     target_distance = target_distance + different_family.float() * cross_family_penalty
@@ -263,7 +263,9 @@ class SemanticPredictionHead(nn.Module):
                 times = torch.arange(
                     1, output_count + 1, device=states.device, dtype=torch.float32
                 )[None].expand(int(rows.sum()), -1)
-                logits = self._scores(states[rows], base + self.time_encoding(times))
+                # Match the unit-norm semantic prototypes before combining directions.
+                time_vectors = F.normalize(self.time_encoding(times).float(), dim=-1)
+                logits = self._scores(states[rows], base + time_vectors)
                 sample_losses[rows] = discrete_hazard_loss(
                     logits, labels[rows].float(), event_observed[rows].float()
                 )

@@ -130,9 +130,9 @@ def build(root: Path) -> Path:
     task_specs += [_tte_spec(path) for path in sorted((tte_root / "train").glob("*.csv"))]
     task_ids = {spec["name"]: index for index, spec in enumerate(task_specs)}
 
-    adapter_path = (
-        root / "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_supplemented/adapter.pt"
-    )
+    adapter_path = root / "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/legacy_eicu/adapter.pt"
+    if not adapter_path.exists():
+        adapter_path = root / "input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_supplemented/adapter.pt"
     index_path = adapter_path.parent / "sequence_index.csv"
     adapter = torch.load(adapter_path, map_location="cpu", weights_only=False)
     metadata = dict(adapter["metadata"])

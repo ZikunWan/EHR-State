@@ -1382,7 +1382,8 @@ class RenjiDataset(Dataset):
 
 
 STAGE_SPECS = (
-    {"stage_id": 0, "start_day": 0.0, "end_day": 31.0, "num_bins": 31},
+    # Excluded from the benchmark at the user's request; retain for historical reference.
+    # {"stage_id": 0, "start_day": 0.0, "end_day": 31.0, "num_bins": 31},
     {"stage_id": 1, "start_day": 31.0, "end_day": 181.0, "num_bins": 150},
     {"stage_id": 2, "start_day": 181.0, "end_day": 366.0, "num_bins": 185},
 )
@@ -1502,6 +1503,8 @@ class RenjiTacrolimusSurvivalDataset(RenjiDataset):
         _rank0_print(f"[{self.split}] Loading tacrolimus survival index: {index_path}")
         index_df = pd.read_csv(index_path)
         rows = index_df.to_dict(orient="records")
+        allowed_stages = {spec["stage_id"] for spec in self.STAGE_SPECS}
+        rows = [row for row in rows if int(row["stage_id"]) in allowed_stages]
         if self.patient_subset is not None:
             rows = [
                 row

@@ -1,4 +1,4 @@
-"""Index patient histories and demographic age days over an existing NTP cache.
+"""Index MIMIC patient histories and eICU hospital stays on an age-days clock.
 
 The original event shards and train-only vocabulary remain immutable. Output is
 an independent adapter, so old encounter/stay runs remain reproducible.
@@ -99,6 +99,26 @@ def eicu_age(value):
     return age if 0 <= age <= 120 else math.nan
 
 
+def eicu_hospital_groups(records, audit):
+    """Keep hospital admissions independent and align their ICU stays in minutes."""
+    groups = defaultdict(list)
+    for row in records:
+        groups[row["encounter_id"]].append(row)
+    result = []
+    for encounter_id, group in sorted(groups.items()):
+        # One age anchor per hospital admission preserves relative ICU timings,
+        # even if an integer age changes between stays during the same admission.
+        ages = [r["age_years"] for r in group]
+        if len(set(ages)) > 1:
+            audit["eicu_hospital_admissions_with_differing_integer_ages"] += 1
+        anchor = min(ages) * 365.25
+        for row in group:
+            row["base_days"] = anchor - row["hospital_offset"] / 1440.0
+        group.sort(key=lambda r: (r["first_offset"] - r["hospital_offset"], int(r["stay_id"])))
+        result.append((f"eicu:hospital:{encounter_id}", encounter_id, group))
+    return result
+
+
 def prepare(args):
     source = args.source_adapter.resolve()
     layer2 = source.parent / "layer2"
@@ -119,7 +139,7 @@ def _prepare_locked(source, layer2, output, args):
     manifest = {
         "sources": {str(p): file_digest(p) for p in inputs},
         "source_adapter": str(source),
-        "time_policy": "MIMIC anchor age/year, eICU integer age and hospital-relative offsets; unresolved separate eICU admissions sequentialized",
+        "time_policy": "MIMIC patient histories with anchor age/year; eICU independent hospital admissions with a shared admission-age anchor and hospital-relative offsets",
     }
     manifest_path = output / "manifest.json"
     if manifest_path.exists() and json.loads(manifest_path.read_text()) != manifest:
@@ -165,7 +185,6 @@ def _prepare_locked(source, layer2, output, args):
                 raise ValueError(f"Inconsistent MIMIC age anchors: {subject}")
             records.sort(key=lambda r: (r["first_timestamp"], r["encounter_id"]))
         else:
-            by_encounter = defaultdict(list)
             known_ages = []
             for r in records:
                 meta = stay_meta.get(r["stay_id"])
@@ -175,8 +194,6 @@ def _prepare_locked(source, layer2, output, args):
                 if math.isfinite(r["age_years"]):
                     known_ages.append(r["age_years"])
                 r["hospital_offset"] = float(meta.hospitaladmitoffset)
-                r["discharge_year"] = int(meta.hospitaldischargeyear)
-                by_encounter[r["encounter_id"]].append(r)
             if not known_ages:
                 audit["excluded_eicu_patients_without_demographic_age"] += 1
                 audit["excluded_eicu_events_without_demographic_age"] += sum(int(r["row_count"]) for r in records)
@@ -188,54 +205,40 @@ def _prepare_locked(source, layer2, output, args):
                     audit["eicu_stays_age_filled_from_same_patient"] += 1
                 if r["age_years"] == 90:
                     audit["eicu_stays_age_censored_90"] += 1
-                r["base_days"] = r["age_years"] * 365.25 - r["hospital_offset"] / 1440.0
-            encounters = sorted(
-                by_encounter.values(),
-                key=lambda group: (min(r["age_years"] for r in group), min(r["discharge_year"] for r in group), min(int(r["encounter_id"]) for r in group)),
-            )
-            ordered, previous_end = [], -math.inf
-            for group in encounters:
-                group.sort(key=lambda r: (r["base_days"] + r["first_offset"] / 1440.0, int(r["stay_id"])))
-                start = min(r["base_days"] + r["first_offset"] / 1440.0 for r in group)
-                end = max(r["base_days"] + r["last_offset"] / 1440.0 for r in group)
-                shift = max(0.0, previous_end + 1.0 / 1440.0 - start)
-                if shift:
-                    audit["eicu_encounters_sequence_adjusted"] += 1
-                for r in group:
-                    r["base_days"] += shift
-                previous_end = end + shift
-                ordered.extend(group)
-            records = ordered
-        sequence_id = f"{dataset}:patient:{subject}"
-        segment_start = len(segment_rows)
-        for r in records:
-            segment_rows.append({
-                "sequence_id": sequence_id,
-                "source_sequence_id": r["sequence_id"],
-                "file": r["file"],
-                "row_start": int(r["row_start"]),
-                "row_count": int(r["row_count"]),
-                "base_days": float(r["base_days"]),
-            })
-        total = sum(int(r["row_count"]) for r in records)
-        index_rows.append({
-            "sequence_id": sequence_id,
-            "dataset": dataset,
-            "subject_id": subject,
-            "split": next(iter(splits)),
-            "encounter_id": "",
-            "stay_id": "",
-            "file": "",
-            "row_start": 0,
-            "row_count": total,
-            "initial_count": 1,
-            "segment_start": segment_start,
-            "segment_count": len(records),
-        })
+            record_groups = eicu_hospital_groups(records, audit)
+        if dataset == "mimic_iv":
+            record_groups = [(f"mimic_iv:patient:{subject}", "", records)]
         audit[f"patients:{dataset}:{next(iter(splits))}"] += 1
-        audit[f"events:{dataset}:{next(iter(splits))}"] += total
-        if len(records) > 1:
-            audit[f"longitudinal_patients:{dataset}"] += 1
+        for sequence_id, encounter_id, group in record_groups:
+            segment_start = len(segment_rows)
+            for r in group:
+                segment_rows.append({
+                    "sequence_id": sequence_id,
+                    "source_sequence_id": r["sequence_id"],
+                    "file": r["file"],
+                    "row_start": int(r["row_start"]),
+                    "row_count": int(r["row_count"]),
+                    "base_days": float(r["base_days"]),
+                })
+            total = sum(int(r["row_count"]) for r in group)
+            index_rows.append({
+                "sequence_id": sequence_id,
+                "dataset": dataset,
+                "subject_id": subject,
+                "split": next(iter(splits)),
+                "encounter_id": encounter_id,
+                "stay_id": "",
+                "file": "",
+                "row_start": 0,
+                "row_count": total,
+                "initial_count": 1,
+                "segment_start": segment_start,
+                "segment_count": len(group),
+            })
+            audit[f"sequences:{dataset}:{next(iter(splits))}"] += 1
+            audit[f"events:{dataset}:{next(iter(splits))}"] += total
+            if len(group) > 1:
+                audit[f"multi_segment_sequences:{dataset}"] += 1
     for name, rows in (("segments.csv", segment_rows), ("sequence_index.csv", index_rows)):
         target = output / name
         temp = target.with_suffix(".tmp")
@@ -245,13 +248,16 @@ def _prepare_locked(source, layer2, output, args):
             writer.writerows(rows)
         publish(temp, target)
     payload = torch.load(source / "adapter.pt", map_location="cpu", weights_only=False)
-    payload["metadata"] = dict(payload["metadata"], time_unit="days", time_origin="demographic_birth_estimate", sequence_granularity="patient")
+    granularity = {"mimic_iv": "patient", "eicu": "hospital_admission"}
+    payload["metadata"] = dict(payload["metadata"], time_unit="days", time_origin="demographic_birth_estimate",
+                               sequence_granularity="mixed", sequence_granularity_by_dataset=granularity)
     target = output / "adapter.pt"
     torch.save(payload, target.with_suffix(".tmp"))
     publish(target.with_suffix(".tmp"), target)
     atomic_json(output / "complete.json", {
         "format": "ehr_state.sharded_ntp.v1",
-        "sequence_granularity": "patient",
+        "sequence_granularity": "mixed",
+        "sequence_granularity_by_dataset": granularity,
         "time_unit": "days",
         "sha256": {name: file_digest(output / name) for name in ("adapter.pt", "sequence_index.csv", "segments.csv")},
         "audit": dict(audit),

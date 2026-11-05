@@ -17,12 +17,13 @@ from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 from torch.utils.data.distributed import DistributedSampler
 
+from ehr_state.datasets.indexed_timeline import IndexedTimelineWindows
+from ehr_state.datasets.longitudinal_timeline import LongitudinalTimelineSequences
 from ehr_state.datasets.sharded_timeline import (
     BlockShuffleSampler,
     ShardedTimelineSequences,
     file_digest,
 )
-from ehr_state.datasets.longitudinal_timeline import LongitudinalTimelineSequences
 from ehr_state.datasets.token_budget import (
     FixedWindowBatchSampler,
     PackedWindowBatchSampler,
@@ -33,6 +34,7 @@ from ehr_state.datasets.token_budget import (
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
 from ehr_state.models.pretraining_model import EHRStateForPretraining
 from ehr_state.training.joint import JointTrainer, ObjectiveSchedule, cosine_learning_rate
+from ehr_state.training.generative import GenerativeCollator, GenerativeDataset
 from ehr_state.training.mts import (
     MTSDataset,
     TaskBalancedBatchSampler,
@@ -64,7 +66,7 @@ def open_sharded_sequences(directory, *, split):
     complete = json.loads((Path(directory) / "complete.json").read_text())
     sequence_type = (
         LongitudinalTimelineSequences
-        if complete.get("sequence_granularity") == "patient"
+        if complete.get("sequence_granularity") in {"patient", "mixed"}
         else ShardedTimelineSequences
     )
     return sequence_type(directory, split=split)
@@ -79,7 +81,9 @@ PATH_KEYS = {
     "mts_eicu_sequence_cache",
     "mts_sequence_cache",
     "ranking_cache",
+    "ranking_sequence_cache",
     "value_unit_cache",
+    "generative_cache",
     "run_dir",
     "resume_from",
     "initialize_from",
@@ -215,6 +219,7 @@ def _loader(
         collate_fn=collate_fn,
         pin_memory=torch.cuda.is_available(),
         drop_last=world_size > 1,
+        generator=(torch.Generator().manual_seed(seed) if getattr(dataset, "finite", False) else None),
         # Recreate sharded workers each epoch so epoch-dependent history sampling
         # receives the dataset's updated seed state.
         persistent_workers=workers > 0 and not isinstance(dataset, ShardedNextTimePointDataset),
@@ -307,12 +312,15 @@ def build_training_components(config: dict, rank: int, world_size: int):
         raise ValueError("Sequence cache must contain `metadata` and `train`")
     metadata = cache["metadata"]
     sequences = cache["train"]
-    if metadata.get("sequence_granularity") == "patient":
+    if metadata.get("sequence_granularity") in {"patient", "mixed"}:
         for objective, cache_key in ((schedule.mts, "mts_cache"), (schedule.value_ranking, "ranking_cache")):
             if objective and data_config.get(cache_key):
                 auxiliary = _load_torch(data_config[cache_key])
                 auxiliary_metadata = auxiliary.get("metadata", {})
-                expected_granularity = {"patient", "mixed"} if cache_key == "mts_cache" else {"patient"}
+                if (auxiliary_metadata.get("source_cache_identity") is not None and
+                        auxiliary_metadata["source_cache_identity"] != sequences.cache_identity):
+                    raise ValueError(f"{cache_key} was built for a different NTP cache")
+                expected_granularity = {"patient", "mixed"} if cache_key == "mts_cache" else {metadata["sequence_granularity"]}
                 if (auxiliary_metadata.get("time_unit") != "days" or
                         auxiliary_metadata.get("sequence_granularity") not in expected_granularity):
                     raise ValueError(f"{cache_key} must match the age-days sequence sources")
@@ -330,6 +338,12 @@ def build_training_components(config: dict, rank: int, world_size: int):
     component_embeddings = load_component_embeddings(
         embedding_path or _required(config, "data", "component_embedding_cache"), metadata
     )
+    generative_metadata = None
+    if schedule.generative:
+        generative_path = Path(_required(config, "data", "generative_cache"))
+        generative_metadata = json.loads((generative_path / "complete.json").read_text())
+        if generative_metadata["ntp_source_cache_identity"] != sequences.cache_identity:
+            raise ValueError("Generative histories were prepared for a different NTP vocabulary")
 
     task_prototypes = prototype_mask = task_types = output_counts = None
     candidate_prototypes = None
@@ -380,6 +394,9 @@ def build_training_components(config: dict, rank: int, world_size: int):
         encoder_config,
         component_embeddings,
         event_vocab_size=int(metadata["event_vocab_size"]),
+        generative_token_count=(generative_metadata["token_count"] if generative_metadata else 0),
+        ntp_time_loss_weight=float(pretraining_config.get("ntp_time_loss_weight", 0.0)),
+        ntp_time_scale_days=float(pretraining_config.get("ntp_time_scale_days", 1.0 / 1440.0)),
         ranking_dim=int(pretraining_config.get("ranking_dim", 256)),
         ranking_student_temperature=float(
             pretraining_config.get("ranking_student_temperature", 0.1)
@@ -425,6 +442,8 @@ def build_training_components(config: dict, rank: int, world_size: int):
         context_events,
         recent_events=pretraining_config.get("recent_events"),
         seed=seed,
+        **({"time_unit": str(metadata.get("time_unit", "hours"))}
+           if dataset_type is CausalWindowDataset else {}),
     )
     if training_config["backend"] == "deepspeed" or dataset_type is CausalWindowDataset:
         ntp_loader = _token_budget_loader(ntp_dataset, training_config, rank, world_size)
@@ -436,6 +455,21 @@ def build_training_components(config: dict, rank: int, world_size: int):
             **common,
         )
     loaders = {"ntp": ntp_loader}
+    if schedule.generative:
+        directory = data_config["generative_cache"]
+        for split, name in (("train", "generative"), ("val", "generative_val")):
+            dataset = GenerativeDataset(
+                directory, split=split,
+                max_events=int(pretraining_config.get("generative_context_events", 4095)),
+                balanced=split == "train", seed=seed,
+            )
+            sampler = DistributedSampler(dataset, num_replicas=world_size, rank=rank,
+                                         shuffle=split == "train", seed=seed, drop_last=False)
+            loaders[name] = DataLoader(
+                dataset, batch_size=int(training_config.get("generative_batch_size", 4)),
+                sampler=sampler, collate_fn=GenerativeCollator(directory), num_workers=0,
+                pin_memory=torch.cuda.is_available(),
+            )
     validation = config["validation"]
     if training_config["backend"] == "deepspeed" and validation["enabled"]:
         val_sequences = (
@@ -450,6 +484,8 @@ def build_training_components(config: dict, rank: int, world_size: int):
             context_events,
             recent_events=pretraining_config.get("recent_events"),
             seed=validation["seed"],
+            **({"time_unit": str(metadata.get("time_unit", "hours"))}
+               if dataset_type is CausalWindowDataset else {}),
         )
         maximum = validation[
             "max_windows" if dataset_type is CausalWindowDataset else "max_targets"
@@ -480,16 +516,23 @@ def build_training_components(config: dict, rank: int, world_size: int):
         allowed = metadata.get("ranking_queries")
         allowed_queries = None if allowed is None else {tuple(map(int, row)) for row in allowed}
         ranking_cache = data_config.get("ranking_cache")
+        ranking_sequences = sequences
+        if data_config.get("ranking_sequence_cache"):
+            ranking_sequences = IndexedTimelineWindows(
+                data_config["ranking_sequence_cache"],
+                source_directory=data_config["sequence_cache"],
+                expected_identity=sequences.cache_identity,
+            )
         ranking_dataset = (
             ContinuousRankingDataset.from_cache(
-                sequences,
+                ranking_sequences,
                 _load_torch(ranking_cache),
                 ranking_context_events,
                 seed=seed,
             )
             if ranking_cache
             else ContinuousRankingDataset(
-                sequences,
+                ranking_sequences,
                 ranking_context_events,
                 allowed_queries=allowed_queries,
                 max_target_hours=float(pretraining_config.get("ranking_max_target_hours", 48.0)),
@@ -503,7 +546,7 @@ def build_training_components(config: dict, rank: int, world_size: int):
             ranking_dataset,
             collate_packed_ranking,
             batch_size=int(training_config.get("ranking_groups_per_batch", 2)),
-            **common,
+            **{**common, "workers": int(training_config.get("auxiliary_workers", workers))},
         )
     if schedule.mts:
         loaders["mts"] = _mts_loader(
@@ -525,6 +568,10 @@ def build_training_components(config: dict, rank: int, world_size: int):
         if data_config.get("value_unit_cache"):
             records = _load_torch(data_config["value_unit_cache"])
             if isinstance(records, dict):
+                auxiliary_metadata = records.get("metadata", {})
+                if (auxiliary_metadata.get("source_cache_identity") is not None and
+                        auxiliary_metadata["source_cache_identity"] != sequences.cache_identity):
+                    raise ValueError("value_unit_cache was built for a different NTP cache")
                 records = records.get("train", records.get("records"))
         if not records:
             raise ValueError("VU is enabled but no value-unit records were provided")
@@ -532,7 +579,7 @@ def build_training_components(config: dict, rank: int, world_size: int):
             ValueUnitDataset(records, seed=seed),
             collate_value_unit,
             batch_size=int(training_config.get("value_unit_groups_per_batch", 2)),
-            **common,
+            **{**common, "workers": int(training_config.get("auxiliary_workers", workers))},
         )
     return model, loaders, schedule
 
@@ -629,8 +676,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     model, loaders, schedule = build_training_components(config, rank, world_size)
     if rank == 0:
         logger.info("Built model and training datasets in %.1f seconds", time.perf_counter() - stage_started)
-    auxiliary_training = bool(schedule.value_ranking or schedule.value_unit or schedule.mts)
-    if config["training"]["backend"] == "deepspeed" and not auxiliary_training:
+    if config["training"]["backend"] == "deepspeed" and not schedule.mts:
         _required(config, "output", "run_dir")
         sequences = loaders["ntp"].dataset.dataset.sequences
         identity = getattr(sequences, "cache_identity", None)
@@ -651,8 +697,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 world_size=world_size,
                 data_identity=identity,
                 val_loader=loaders.get("val"),
+                generative_val_loader=loaders.get("generative_val"),
+                auxiliary_loaders={
+                    name: loader for name, loader in loaders.items()
+                    if name in {"value_ranking", "value_unit", "generative"}
+                },
                 resume_from=args.resume_from or config.get("output", {}).get("resume_from"),
             )
+        except BaseException:
+            logger.exception("Pretraining failed on rank %d before distributed cleanup", rank)
+            raise
         finally:
             if dist.is_initialized():
                 dist.destroy_process_group()

@@ -3,10 +3,13 @@ model_config: 100m_age_rope.yaml
 data:
   # Directory produced by prepare_sharded_training, not layer2 itself.
   sequence_cache_format: sharded_parquet
-  sequence_cache: ../../input/cache/timeline_mimic_iv_eicu/v2/ntp_adapter_longitudinal_age
+  sequence_cache: ../../input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu
 
 pretraining:
   context_events: 16384
+  ntp_time_loss_weight: 1.0
+  # Smooth L1 on log1p(delta_days / scale_days); one-minute scale for ICU events.
+  ntp_time_scale_days: 0.0006944444444444445
 
 objectives:
   ntp: 1.0
