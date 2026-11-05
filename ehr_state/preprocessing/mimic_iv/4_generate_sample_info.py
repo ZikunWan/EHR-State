@@ -15,6 +15,7 @@ from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
+from importlib import import_module
 from typing import Any
 
 import pandas as pd
@@ -22,9 +23,11 @@ from tqdm.auto import tqdm
 
 from ehr_state.datasets.mimic_iv.event_mapping import safe_read
 from ehr_state.datasets.mimic_iv.task_info import get_task_info
-from ehr_state.preprocessing.mimic_iv.merge_patient_events import TIMELINE_FILES
 
 logger = logging.getLogger(__name__)
+TIMELINE_FILES = import_module(
+    "ehr_state.preprocessing.mimic_iv.1_merge_patient_events"
+).TIMELINE_FILES
 
 type TimelineBlock = dict[str, Any]
 type SampleInfo = dict[str, Any]

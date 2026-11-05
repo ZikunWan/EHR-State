@@ -46,6 +46,14 @@ Use `python -m ehr_state.evaluation.post_training_validation --help` to prepare 
 
 Preprocessing entry points live under `ehr_state.preprocessing`; run a module with `--help` for its input and output arguments. The packaged eICU CCS/GEM mapping tables live under `ehr_state/resources/eicu/`.
 
+Each dataset directory numbers its executable preprocessing modules in run order. For example, `python -m ehr_state.preprocessing.mimic_iv.1_merge_patient_events --help` shows the first MIMIC-IV step.
+
+- **MIMIC-IV** steps 1–3 build patient timelines. Steps 4–5 build and split task indexes. Step 6 can run after step 3. Step 7 also needs the shared sequence adapter.
+- **eICU** step 2 labels the cohort from step 1. Step 3 builds event tables independently. Step 4 needs both labels and event tables. Step 5 can run after step 3. Step 6 also needs the existing eICU adapter. Step 7 reproduces historical time-to-event indexes.
+- **EHRSHOT** steps 1–2 prepare patient events and sample indexes. Step 3 builds text embeddings from these inputs. Step 4 builds the downstream cache using the shared adapter and component inventory. Step 5 converts the hours cache to age days.
+- **Renji** step 1 builds the current per-test-day benchmark from the existing age-day cache and fixed splits. Steps 2–6 reproduce historical labels, splits, indexes, and embeddings.
+- **PDS** steps 1–2 prepare age-day events and event-text embeddings. Step 3 builds SAE labels independently. Step 4 attaches them to an existing encoded age-day cache. Step 5 is the historical split generator. The current SAE benchmark uses fixed splits.
+
 ## Read an encoded task sample
 
 Each data source's Dataset class exposes `from_cache()` for prepared downstream caches. Index the dataset to get one encoded history and its cached target fields.

@@ -12,15 +12,15 @@ import pandas as pd
 import torch
 from tqdm import tqdm
 
-from ehr_state.datasets.ehrshot.dataset import AGGREGATED_MAPPING, EHRSHOTDataset
-from ehr_state.datasets.ehrshot.task_info import get_task_info
-from ehr_state.models.objectives import TASK_CLASSIFICATION
-from ehr_state.preprocessing.build_sequence_cache import normalize_text
-from ehr_state.preprocessing.ehrshot.generate_patient_ehr import (
+from ehr_state.datasets.ehrshot.dataset import (
+    AGGREGATED_MAPPING,
+    EHRSHOTDataset,
     code_description,
     load_code_descriptions,
 )
-from ehr_state.preprocessing.embed_semantics import encode_texts
+from ehr_state.datasets.ehrshot.task_info import get_task_info
+from ehr_state.models.objectives import TASK_CLASSIFICATION
+from ehr_state.preprocessing.embed_semantics import encode_texts, normalize_text
 
 _DATASET = None
 _COMPONENT_VOCAB = None

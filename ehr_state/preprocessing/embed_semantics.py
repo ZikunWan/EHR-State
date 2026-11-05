@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from collections.abc import Sequence
 
 import pandas as pd
@@ -12,7 +13,11 @@ import yaml
 from tqdm.auto import tqdm
 from transformers import AutoModel, AutoTokenizer
 
-from ehr_state.preprocessing.build_sequence_cache import normalize_text, resolved_code
+
+def normalize_text(value) -> str:
+    if value is None or pd.isna(value):
+        return ""
+    return re.sub(r"\s+", " ", str(value)).strip()
 
 
 @torch.inference_mode()
@@ -56,10 +61,10 @@ def load_catalog_descriptions(paths: Sequence[str | os.PathLike[str]]) -> dict[s
         if missing:
             raise ValueError(f"{path} is missing catalog columns: {sorted(missing)}")
         for code, description in zip(frame["code"], frame["description"], strict=True):
-            key = resolved_code(code, description)
-            text = normalize_text(description) or key
+            text = normalize_text(description)
+            key = normalize_text(code) or text
             if key:
-                descriptions.setdefault(key, text)
+                descriptions.setdefault(key, text or key)
     return descriptions
 
 

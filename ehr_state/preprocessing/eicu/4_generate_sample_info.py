@@ -15,9 +15,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from ehr_state.preprocessing.eicu.generate_task_labels import default_tasks
+from ehr_state.datasets.eicu.task_info import TASK_INFO
 
 logger = logging.getLogger(__name__)
+default_tasks = tuple(TASK_INFO)
 
 
 def _parse_tasks(value: str) -> tuple[str, ...]:

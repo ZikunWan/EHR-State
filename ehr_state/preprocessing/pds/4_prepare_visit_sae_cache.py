@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from importlib import import_module
 from datetime import datetime
 
 import numpy as np
@@ -12,8 +13,11 @@ import torch
 
 from ehr_state.datasets.pds.task_info import SAE_PROTOCOL, SAE_TASK, TASK_INFO
 from ehr_state.models.objectives import TASK_CLASSIFICATION
-from ehr_state.preprocessing.pds.prepare_visit_sae import input_indices, read_rows
 from ehr_state.utils import file_signature, write_text
+
+_visit_sae = import_module("ehr_state.preprocessing.pds.3_prepare_visit_sae")
+input_indices = _visit_sae.input_indices
+read_rows = _visit_sae.read_rows
 
 
 def build_cache(source, windows, labels):

@@ -8,20 +8,20 @@ import os
 from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from importlib import import_module
 from typing import Any, Final, TypedDict
 
 import pandas as pd
 from joblib import Parallel, delayed
 from tqdm.auto import tqdm
 
-from ehr_state.preprocessing.mimic_iv.sort_events import (
-    EVENT_TIME_FIELDS,
-    Event,
-    read_jsonl,
-)
+from ehr_state.datasets.mimic_iv.event_context import EVENT_TIME_FIELDS
 from ehr_state.utils import glob_paths, unlink_if_exists
 
 logger = logging.getLogger(__name__)
+_sort_events = import_module("ehr_state.preprocessing.mimic_iv.2_sort_events")
+Event = _sort_events.Event
+read_jsonl = _sort_events.read_jsonl
 
 TIME_FORMAT: Final = "%Y-%m-%d %H:%M:%S"
 DATE_FORMAT: Final = "%Y-%m-%d"

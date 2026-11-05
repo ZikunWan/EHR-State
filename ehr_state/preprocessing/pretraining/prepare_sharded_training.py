@@ -17,7 +17,6 @@ import pyarrow.parquet as pq
 import torch
 from tqdm import tqdm
 
-from ehr_state.preprocessing.build_sequence_cache import OMOP_CLINICAL_TYPE_VOCAB
 from ehr_state.utils import (
     file_signature,
     is_within_directory,
@@ -27,6 +26,24 @@ from ehr_state.utils import (
 )
 
 logger = logging.getLogger(__name__)
+
+OMOP_CLINICAL_TYPE_VOCAB = {
+    "person": 1,
+    "observation_period": 2,
+    "visit_occurrence": 3,
+    "visit_detail": 4,
+    "condition_occurrence": 5,
+    "drug_exposure": 6,
+    "procedure_occurrence": 7,
+    "device_exposure": 8,
+    "measurement": 9,
+    "observation": 10,
+    "death": 11,
+    "note": 12,
+    "note_nlp": 13,
+    "specimen": 14,
+    "fact_relationship": 15,
+}
 
 
 def _write_json(path: str, payload: dict | list) -> None:

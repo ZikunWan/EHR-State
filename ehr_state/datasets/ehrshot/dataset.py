@@ -4,6 +4,7 @@ import os
 import time
 import warnings
 from collections import OrderedDict, defaultdict
+from importlib import import_module
 
 import pandas as pd
 from torch.utils.data import Dataset
@@ -11,11 +12,11 @@ from tqdm import tqdm
 
 from ehr_state.datasets.ehrshot.task_info import get_task_info
 from ehr_state.datasets.mimic_iv.dataset import EncodedTaskDataset
-from ehr_state.preprocessing.ehrshot.generate_patient_ehr import (
-    code_description,
-    load_code_descriptions,
-)
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
+
+_patient_ehr = import_module("ehr_state.preprocessing.ehrshot.1_generate_patient_ehr")
+code_description = _patient_ehr.code_description
+load_code_descriptions = _patient_ehr.load_code_descriptions
 
 warnings.filterwarnings(
     "ignore", message=".*DataFrameGroupBy.apply operated on the grouping columns.*"
