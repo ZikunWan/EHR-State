@@ -1,0 +1,9 @@
+# Model weights and evaluation paths, relative to this file.
+
+# Released best25000 weights. Keep the matching config.json beside the weights.
+model:
+  checkpoint: ../outputs/ehr_state/model.safetensors
+
+evaluation:
+  output: ../outputs
+  checkpoint_components: ../outputs/ehr_state/component_metadata.json  # Component vocabulary JSON paired with the model weights.

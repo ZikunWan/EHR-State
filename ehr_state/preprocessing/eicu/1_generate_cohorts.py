@@ -10,6 +10,8 @@ from collections.abc import Sequence
 
 import pandas as pd
 
+from ehr_state.config import DATA_CONFIGS, load_paths
+
 logger = logging.getLogger(__name__)
 
 
@@ -130,8 +132,10 @@ def generate_cohorts(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate the eICU benchmark cohort.")
-    parser.add_argument("--raw-dir", required=True)
-    parser.add_argument("--output-path", required=True)
+    parser.add_argument("--config", default=DATA_CONFIGS["eicu"])
+    parser.add_argument("--raw-dir")
+    parser.add_argument("--output-path")
+    parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--minimum-age", type=int, default=18)
     parser.add_argument("--maximum-age", type=int)
     parser.add_argument("--observation-hours", type=int, default=12)
@@ -146,6 +150,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.raw_dir is None or args.output_path is None:
+        paths = load_paths(args.config, "eicu")
+        args.raw_dir = args.raw_dir or paths["raw"]
+        args.output_path = args.output_path or os.path.join(paths["work"], "cohorts.csv")
+    if os.path.exists(args.output_path) and not args.overwrite:
+        raise FileExistsError(args.output_path)
     if args.minimum_age < 0 or (
         args.maximum_age is not None and args.maximum_age < args.minimum_age
     ):

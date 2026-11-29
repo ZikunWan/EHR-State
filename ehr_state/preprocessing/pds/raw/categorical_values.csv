@@ -1,0 +1,1898 @@
+Trial,Code,Item,Category,Unit,GradeOrCategory,TextValue
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,2,Gleason score 2
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,3,Gleason score 3
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,4,Gleason score 4
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,5,Gleason score 5
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,6,Gleason score 6
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,7,Gleason score 7
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,8,Gleason score 8
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,9,Gleason score 9
+102,LOINC/35266-6,Highest Gleason Score (BIOPSY SPECIMEN),measurement,,10,Gleason score 10
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,2,Gleason score 2
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,3,Gleason score 3
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,4,Gleason score 4
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,5,Gleason score 5
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,6,Gleason score 6
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,7,Gleason score 7
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,8,Gleason score 8
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,9,Gleason score 9
+102,LOINC/35267-4,Highest Gleason Score (SURGICAL SPECIMEN),measurement,,10,Gleason score 10
+103,Bladder transitional cell carcinoma recurrent,Bladder transitional cell carcinoma recurrent,condition_occurrence,,4,AE grade 4
+103,Cystitis noninfective,Cystitis noninfective,condition_occurrence,,1,AE grade 1
+103,Device occlusion,Device occlusion,condition_occurrence,,2,AE grade 2
+103,Device related infection,Device related infection,condition_occurrence,,3,AE grade 3
+103,Electrocardiogram repolarisation abnormality,Electrocardiogram repolarisation abnormality,condition_occurrence,,1,AE grade 1
+103,Emotional disorder,Emotional disorder,condition_occurrence,,2,AE grade 2
+103,Gastrointestinal pain,Gastrointestinal pain,condition_occurrence,,1,AE grade 1
+103,Helicobacter test positive,Helicobacter test positive,condition_occurrence,,1,AE grade 1
+103,Hemicephalalgia,Hemicephalalgia,condition_occurrence,,1,AE grade 1
+103,Hepatitis,Hepatitis,condition_occurrence,,3,AE grade 3
+103,Hypoaesthesia facial,Hypoaesthesia facial,condition_occurrence,,1,AE grade 1
+103,ICD10/B35.9,Tinea infection,condition_occurrence,,1,AE grade 1
+103,ICD10/B35.9,Tinea infection,condition_occurrence,,2,AE grade 2
+103,ICD10/N64.4,Breast discomfort,condition_occurrence,,1,AE grade 1
+103,ICD10/T67.9,Heat illness,condition_occurrence,,1,AE grade 1
+103,ICD10/T81.0,Operative haemorrhage,condition_occurrence,,3,AE grade 3
+103,ICD10CM/A41.2,Staphylococcal sepsis,condition_occurrence,,3,AE grade 3
+103,ICD10CM/G62.9,Neuropathy peripheral,condition_occurrence,,1,AE grade 1
+103,ICD10CM/G62.9,Neuropathy peripheral,condition_occurrence,,2,AE grade 2
+103,ICD10CM/H91.9,Deafness,condition_occurrence,,1,AE grade 1
+103,ICD10CM/H91.9,Deafness,condition_occurrence,,2,AE grade 2
+103,ICD10CM/K52.9,Enteritis,condition_occurrence,,2,AE grade 2
+103,ICD10CM/K56.609,Small intestinal obstruction,condition_occurrence,,3,AE grade 3
+103,ICD10CM/K62.7,Radiation proctopathy,condition_occurrence,,1,AE grade 1
+103,ICD10CM/K76.0,Hepatic steatosis,condition_occurrence,,1,AE grade 1
+103,ICD10CM/L51.1,Oculomucocutaneous syndrome,condition_occurrence,,1,AE grade 1
+103,ICD10CM/L85.3,Xerosis,condition_occurrence,,1,AE grade 1
+103,ICD10CM/L85.3,Xerosis,condition_occurrence,,2,AE grade 2
+103,ICD10CM/N31.8,Hypertonic bladder,condition_occurrence,,1,AE grade 1
+103,ICD10CM/N31.8,Hypertonic bladder,condition_occurrence,,3,AE grade 3
+103,ICD10CM/R07.0,Oropharyngeal pain,condition_occurrence,,1,AE grade 1
+103,ICD10CM/R07.0,Oropharyngeal pain,condition_occurrence,,2,AE grade 2
+103,ICD10CM/R23.1,Pallor,condition_occurrence,,1,AE grade 1
+103,Incision site erythema,Incision site erythema,condition_occurrence,,1,AE grade 1
+103,Incision site infection,Incision site infection,condition_occurrence,,3,AE grade 3
+103,Intervertebral disc protrusion,Intervertebral disc protrusion,condition_occurrence,,1,AE grade 1
+103,Intervertebral disc protrusion,Intervertebral disc protrusion,condition_occurrence,,2,AE grade 2
+103,Liver palpable subcostal,Liver palpable subcostal,condition_occurrence,,1,AE grade 1
+103,MDR/10001551,Alanine aminotransferase increased,condition_occurrence,,1,AE grade 1
+103,MDR/10001551,Alanine aminotransferase increased,condition_occurrence,,3,AE grade 3
+103,MDR/10063409,Acarodermatitis,condition_occurrence,,1,AE grade 1
+103,MedDRA/10003481,Aspartate aminotransferase increased,condition_occurrence,,3,AE grade 3
+103,MedDRA/10005901,Blood urea increased,condition_occurrence,,1,AE grade 1
+103,MedDRA/10012483,Device dislocation,condition_occurrence,,2,AE grade 2
+103,MedDRA/10018118,Genital infection fungal,condition_occurrence,,2,AE grade 2
+103,MedDRA/10019211,Haemoglobin decreased,condition_occurrence,,2,AE grade 2
+103,MedDRA/10036100,Performance status decreased,condition_occurrence,,2,AE grade 2
+103,MedDRA/10042161,Haemorrhage subcutaneous,condition_occurrence,,2,AE grade 2
+103,MedDRA/10046539,Haemorrhage urinary tract,condition_occurrence,,1,AE grade 1
+103,NCIT/C2978,Cyst,condition_occurrence,,1,AE grade 1
+103,Nail pigmentation,Nail pigmentation,condition_occurrence,,1,AE grade 1
+103,Ocular icterus,Ocular icterus,condition_occurrence,,1,AE grade 1
+103,Oropharyngeal discomfort,Oropharyngeal discomfort,condition_occurrence,,1,AE grade 1
+103,Pubic pain,Pubic pain,condition_occurrence,,1,AE grade 1
+103,Pubic pain,Pubic pain,condition_occurrence,,2,AE grade 2
+103,Radiation skin injury,Radiation skin injury,condition_occurrence,,1,AE grade 1
+103,Radiation skin injury,Radiation skin injury,condition_occurrence,,2,AE grade 2
+103,Rectal adenoma,Rectal adenoma,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/10001005,Urosepsis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/102542000,Muscle contractions involuntary,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/102570003,Groin pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/102570003,Groin pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/102616008,Oral pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/102617000,Oral discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/102618009,Dry throat,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/103017008,Dizziness postural,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/103284002,Vertigo positional,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/10443009,Localised infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/105611005,Joint sprain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/10601006,Pain in extremity,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/10601006,Pain in extremity,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/10601006,Pain in extremity,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/108367008,Joint dislocation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/1086791000119100,Gastritis erosive,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/10890000,Salivary gland disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/110364008,Procedural pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/110364008,Procedural pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/11092001,Sinus tachycardia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/11114002,Gingival pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111227009,Joint ankylosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111287006,Tricuspid valve incompetence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111293003,Venous thrombosis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/111516008,Vision blurred,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111839008,Faecal incontinence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111843007,Gastroenteritis viral,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111843007,Gastroenteritis viral,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/111975006,Electrocardiogram QT prolonged,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/111975006,Electrocardiogram QT prolonged,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/111975006,Electrocardiogram QT prolonged,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/111975006,Electrocardiogram QT prolonged,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/11251000,Cystitis radiation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/11251000,Cystitis radiation,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/112641009,Telangiectasia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/11301007,Intervertebral disc space narrowing,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/1163375002,Glioblastoma,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/11934000,Eyelid ptosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/119416008,Epigastric discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/119416008,Epigastric discomfort,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/12063002,Rectal haemorrhage,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/12295008,Bronchiectasis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/123250005,Synovial cyst,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/123640000,Mucosal dryness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/123817002,Trichophytosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/125610000,Joint injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/125610000,Joint injury,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/125666000,Skeletal injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/125667009,Contusion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/125667009,Contusion,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/125667009,Eye injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/12584003,Bone pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/12584003,Bone pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/12584003,Bone pain,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/126713003,Lung neoplasm,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/12676007,Wrist fracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/12676007,Wrist fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/127018007,Thyroid neoplasm,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/127034005,Pancytopenia,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/127139009,Injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/128045006,Cellulitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/128045006,Cellulitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/128045006,Cellulitis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/128053003,Deep vein thrombosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/128053003,Deep vein thrombosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/128053003,Deep vein thrombosis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/128351009,Eye infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/128473001,Eye inflammation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/128473001,Uveitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/128477000,Abscess,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/1284863004,Aortic arteriosclerosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/128601007,Lung infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/128601007,Lung infection,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/129127001,Ear infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/1338007,Basal cell carcinoma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/134189007,Medical device complication,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/134189007,Medical device complication,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/13600006,Folliculitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/13617004,Tracheobronchitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/13644009,Hypercholesterolaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/13645005,Chronic obstructive pulmonary disease,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/13645005,Chronic obstructive pulmonary disease,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/1371527004,Anaemia postoperative,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/1371571000,Limb injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/13791008,Asthenia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/13791008,Asthenia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/13791008,Asthenia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/13924000,Wound,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/139394000,Nocturia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/139394000,Nocturia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/139394000,Nocturia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/14140009,Blood potassium increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/14140009,Hyperkalaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/14140009,Hyperkalaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/14151009,Hyperaesthesia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/14669001,Renal failure acute,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/14669001,Renal failure acute,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/14760008,Constipation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/14760008,Constipation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/14760008,Constipation,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/15188001,Hearing impaired,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/15188001,Hypoacusis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/16026391000119106,Aortic thrombosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/161891005,Back pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/161891005,Back pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/161891005,Back pain,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/161941007,Dyspnoea at rest,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/162031009,Dyspepsia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/162031009,Dyspepsia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/162055004,Oesophageal discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/162116003,Pollakiuria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/162116003,Pollakiuria,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/162116003,Pollakiuria,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/162138007,Hernia pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/162290004,Dry eye,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/162290004,Dry eye,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/162290004,Eye pruritus,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/16269008,Medical device pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/164917005,Electrocardiogram Q wave abnormal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/164931005,Electrocardiogram ST segment elevation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/164932003,Electrocardiogram ST segment depression,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/164947007,Electrocardiogram PR shortened,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/165232002,Urinary incontinence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/165232002,Urinary incontinence,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/165517008,Neutropenia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/165517008,Neutropenia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/165517008,Neutropenia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/165517008,Neutropenia,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/166160000,Prostatic specific antigen increased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/16617009,Dysphonia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166222009,White blood cell count increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166222009,White blood cell count increased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/166239000,pH urine decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166584001,C-reactive protein increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166584001,C-reactive protein increased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/166717003,Blood alkaline phosphatase increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166717003,Blood creatinine increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166717003,Blood creatinine increased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/166717003,Blood creatinine increased,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/166717003,Eosinophil count increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166717003,Gamma-glutamyltransferase increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166717003,Gamma-glutamyltransferase increased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/166717003,Transaminases increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/166891006,International normalised ratio increased,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/168542003,X-ray abnormal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/17226007,Adjustment disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/17790008,Nail disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/18126004,Diverticulitis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/18347007,Lumbar spinal stenosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/18963009,Mood swings,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/190855004,Blood magnesium decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/190855004,Hypomagnesaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/1912002,Fall,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/1912002,Fall,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/1912002,Fall,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/191268006,Hypochromic anaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/19242006,Pulmonary oedema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/19242006,Pulmonary oedema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/193462001,Insomnia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/193462001,Insomnia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/193570009,Cataract,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/193570009,Cataract,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/193570009,Cataract,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/193982009,Lacrimation increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/19471005,Lymphadenitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/194828000,Angina pectoris,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/194828000,Angina pectoris,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/194828000,Angina pectoris,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/195967001,Asthma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/195967001,Asthma,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/197011006,Gastroenteritis radiation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/197480006,Anxiety disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/198436008,Hot flush,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/198436008,Hot flush,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/20022000,Hemiparesis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/200755008,Abscess limb,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/201101007,Actinic keratosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/201101007,Actinic keratosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/201637001,Chondrocalcinosis pyrophosphate,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/201932009,Rotator cuff syndrome,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/202882003,Plantar fasciitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/2043009,Gastritis alcoholic,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/205000002,Bladder stenosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/20502007,Scrotal pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/20511007,Hand fracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/2089002,Osteitis deformans,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/209793008,Spinal compression fracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/209793008,Spinal compression fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/21117005,Conjunctival haemorrhage,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/21426000,Tympanic membrane disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/214264003,Lethargy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/21454007,Subarachnoid haemorrhage,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/21522001,Abdominal pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/21522001,Abdominal pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/21522001,Abdominal pain,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/21545007,Tendon pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/22253000,Pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/22253000,Pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/22298006,Myocardial infarction,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/22298006,Myocardial infarction,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/225595004,Dyschezia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/22724000,Urethral injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/228158008,Gait disturbance,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/23056005,Sciatica,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/23056005,Sciatica,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/23056005,Sciatica,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/230572002,Diabetic neuropathy,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/230690007,Cerebrovascular accident,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/232006002,Macular hole,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/232209000,Nasal obstruction,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/233604007,Pneumonia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/233604007,Pneumonia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/233604007,Pneumonia,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/233703007,Interstitial lung disease,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/233843008,Silent myocardial infarction,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/23406007,Upper limb fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/234097001,Lymphoedema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/234097001,Lymphoedema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/234109007,Lymphocele,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/235055003,Oral herpes,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/235595009,Gastrooesophageal reflux disease,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/235675006,Gastrointestinal motility disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/235837009,Periproctitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/235976006,Pneumatosis intestinalis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/236647003,Urethral stenosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/238418005,Erythrasma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/238575004,Dermatitis allergic,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/238810007,Flushing,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/238810007,Flushing,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/23919004,Labyrinthitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/23986001,Glaucoma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/239863005,Spinal osteoarthritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/239863005,Spinal osteoarthritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/239880009,Pulpitis dental,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/240221008,Spondylolysis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/24184005,Blood pressure increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/242652008,Animal scratch,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/24612001,Rhonchi,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/246679005,Eye discharge,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/247088000,Intraocular pressure increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/247350000,Nipple pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/247350000,Nipple pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/247355005,Flank pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/247355005,Flank pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/247446008,Skin chapped,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/248269006,Sensation of heaviness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/248567008,Urine flow decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/248586000,Prolonged expiration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/248599002,Sputum increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/248650006,Heart rate irregular,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/248654002,Increased upper airway secretion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/249297006,Bladder spasm,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/249366005,Epistaxis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/249504006,Flatulence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/249504006,Flatulence,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/249607009,Strangury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25064002,Head discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25064002,Headache,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25064002,Headache,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/251175005,Ventricular extrasystoles,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/253361002,Left atrial dilatation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25374005,Gastroenteritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/254651007,Squamous cell carcinoma of skin,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/254651007,Squamous cell carcinoma of skin,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/254671003,Infected epidermal cyst,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/254708001,Porocarcinoma,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/25499005,Seborrhoeic keratosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25499005,Seborrhoeic keratosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/255036008,Adrenal adenoma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25540007,Tooth loss,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/2556008,Periodontal disease,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25569003,Ventricular tachycardia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/25694009,Papule,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/262285001,Weight decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/262285001,Weight decreased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/262286000,Weight increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/262286000,Weight increased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/262286000,Weight increased,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/262525000,Chest injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/262525000,Chest injury,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/262525000,Chest injury,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/26284000,Mouth ulceration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/263225007,Hip fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/26544005,Muscular weakness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/26544005,Muscular weakness,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/266257000,Transient ischaemic attack,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/266257000,Transient ischaemic attack,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/266257000,Transient ischaemic attack,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/266433003,Reflux oesophagitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/266474003,Bile duct stone,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/266474003,Cholelithiasis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/266474003,Cholelithiasis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/266569009,Benign prostatic hyperplasia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/266569009,Benign prostatic hyperplasia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/26660001,Aortic dilatation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/267036007,Dyspnoea,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/267036007,Dyspnoea,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/267044007,Exercise tolerance decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/267064002,Urinary retention,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/267064002,Urinary retention,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/267064002,Urinary retention,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/267100006,Paranasal sinus hypersecretion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/267718000,Macular degeneration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/267981009,Peripheral coldness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/268519009,Diabetes mellitus inadequate control,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/26929004,Dementia Alzheimer's type,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/26996000,Hyperkeratosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/26996000,Hyperkeratosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/270492004,Atrioventricular block first degree,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271349002,Blood urine present,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271349002,Blood urine present,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/271587009,Musculoskeletal stiffness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271594007,Syncope,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271594007,Syncope,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/271594007,Syncope,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/271737000,Anaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271737000,Anaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/271737000,Anaemia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/271771009,Joint swelling,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271771009,Joint swelling,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/271782001,Somnolence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271795006,General physical health deterioration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271801002,Dysgeusia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271801002,Dysgeusia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/271807003,Rash,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/271807003,Rash,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/271808008,Generalised oedema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/27355003,Toothache,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/27355003,Toothache,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/274142002,Dupuytren's contracture,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/274152003,Spondylolisthesis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/274152003,Spondylolisthesis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/274279008,Renal pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/274668005,Non-cardiac chest pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/274668005,Non-cardiac chest pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/274671002,Pelvic pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/274671002,Pelvic pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/275498002,Respiratory tract infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/275679006,Faeces discoloured,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/276319003,Fungal skin infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/276444007,Pruritus generalised,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/27717006,Scrotal abscess,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/2776000,Delirium,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/278528006,Swelling face,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/279062009,Musculoskeletal discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/279069000,Musculoskeletal pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/279069000,Musculoskeletal pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/279069000,Musculoskeletal pain,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/279079003,Dysaesthesia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/279079003,Dysaesthesia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/279084009,Cardiac discomfort,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/27925004,Nodule,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/279616007,Balance disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/280137006,Diabetic foot,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/281245003,Musculoskeletal chest pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/281245003,Musculoskeletal chest pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/285302001,Dermal cyst,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/285375003,Penile pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/286933003,Confusional state,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/286933003,Confusional state,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/28743005,Productive cough,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/28743005,Productive cough,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/287731003,Cerebral ischaemia,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/289153006,Frequent bowel movements,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/28926001,Drug eruption,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/28960008,Arteriosclerosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/28998008,Retinal haemorrhage,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/2901004,Melaena,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/290101004,Nipple swelling,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/293637006,Contrast media allergy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/294913003,Iodine allergy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/29721000119101,Peripheral artery aneurysm,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/29738008,Proteinuria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/29738008,Proteinuria,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/29857009,Chest pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/29857009,Chest pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/301179007,Poor venous access,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/301273002,Breath sounds abnormal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/301273002,Breath sounds abnormal,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/301354004,Ear pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/301354004,Ear pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/301360004,Lymph node pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/30171000,Adrenal disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/301714004,Scrotal infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/302215000,Thrombocytopenia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/302227002,Ecchymosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/302770003,Rectal tenesmus,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/30281009,Prostatic disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/302866003,Hypoglycaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/304213008,Injection site reaction,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/30746006,Lymphadenopathy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/308546005,Aortic dissection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/31054009,Calculus ureteric,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/31113003,Diverticulum,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/312230002,Hyperhidrosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/312608009,Laceration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/312608009,Laceration,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/312894000,Osteopenia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/314187004,Iliac artery occlusion,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/315217005,Ear discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/315241008,Metastatic pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/31822004,Urethritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/31822004,Urethritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/31928004,Subcutaneous abscess,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/3218000,Fungal infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/32398004,Bronchitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/32398004,Bronchitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/3253007,Skin discolouration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/32914008,Restless legs syndrome,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/33737001,Rib fracture,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/33737001,Rib fracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/339008,Blister,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/339008,Blister,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/34095006,Dehydration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/34095006,Dehydration,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/3424008,Tachycardia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/34436003,Blood urine,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/34436003,Haematuria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/34436003,Haematuria,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/34436003,Haematuria,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/34789001,Coccydynia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/34840004,Tendonitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/34840004,Tendonitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/35489007,Depression,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/35489007,Depression,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/35489007,Depression,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/35498005,Stasis dermatitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/35498005,Stasis dermatitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/36118008,Pneumothorax,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/36118008,Pneumothorax,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/36171008,Crystal urine present,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/36202009,Tooth fracture,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/363349007,Gastric cancer,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/363349007,Gastric cancer,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/363349007,Gastric cancer,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/363351006,Rectal cancer,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/363351006,Rectal cancer,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/363358000,Lung neoplasm malignant,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/363406005,Colon cancer,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/36689008,Pyelonephritis acute,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/367391008,Malaise,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/367391008,Malaise,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/36955009,Ageusia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/36971009,Sinusitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/36971009,Sinusitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/36971009,Sinusitis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/3716002,Goitre,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/372244006,Malignant melanoma,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/3723001,Arthritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/3723001,Arthritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/37340000,Motor neurone disease,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/37372002,Upper gastrointestinal haemorrhage,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/373932008,Feeling hot,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/37796009,Migraine,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/37796009,Migraine,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/37869000,Chillblains,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/3830001,Subcutaneous emphysema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/38341003,Hypertension,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/38341003,Hypertension,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/38341003,Hypertension,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/385494008,Haematoma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/386584007,Adrenal insufficiency,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/386661006,Pyrexia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/386661006,Pyrexia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/387637008,Joint effusion,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/38822007,Cystitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/38822007,Cystitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/389086002,Hypoxia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/389086002,Hypoxia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/389086002,Hypoxia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/396232000,Inguinal hernia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/396232000,Inguinal hernia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/396275006,Osteoarthritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/396275006,Osteoarthritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/396275006,Osteoarthritis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/397181002,Open fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/397513003,Hordeolum,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/397513003,Hordeolum,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/397540003,Visual impairment,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/39772007,Rectal polyp,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/39772007,Rectal polyp,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/397825006,Gastric ulcer,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/397974008,Hypoaesthesia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/397974008,Hypoaesthesia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/398057008,Tension headache,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/398064005,Neurogenic bladder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/39898005,Sleep disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/399072004,Bladder neck obstruction,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/399153001,Vertigo,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/399153001,Vertigo,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/399269003,Arthropathy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/399326009,Bladder cancer,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/399907009,Animal bite,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/400047006,Peripheral vascular disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/400048001,Excoriation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/400048001,Excoriation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/400097005,Ingrowing nail,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/400130008,Temporal arteritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/400184006,Skin exfoliation,procedure_occurrence,,1,AE grade 1
+103,SNOMEDCT/400190005,Skin atrophy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/402294001,Chapped lips,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/402815007,Squamous cell carcinoma,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/403239001,Eyelid folliculitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/404220000,Bladder irritation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/404640003,Dizziness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/404640003,Dizziness,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/404640003,Dizziness,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/405729008,Haematochezia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/405737000,Pharyngitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/405737000,Pharyngitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/40733004,Infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/40739000,Dysphagia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/40739000,Dysphagia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/40739000,Dysphagia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/409089005,Febrile neutropenia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/409668002,Photophobia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/410429000,Cardiac arrest,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/410429000,Cardio-respiratory arrest,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/410429000,Cardio-respiratory arrest,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/4127004,Prostatic obstruction,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/41368006,Urinary tract disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/41368006,Urinary tract disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4147007,Mass,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/414795007,Myocardial ischaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/414941008,Onychomycosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/41565005,Periodontitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/416189003,Exostosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/41652007,Eye pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/416675009,Furuncle,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/416893007,Carbuncle,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/416991005,Bladder obstruction,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/418092006,Respiratory tract congestion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/418092006,Respiratory tract congestion,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/418363000,Pruritus,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/418363000,Pruritus,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/419045004,Loss of consciousness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/41931001,Abdominal distension,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/41931001,Abdominal distension,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/419620001,Death,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/421780000,Urinary tract infection pseudomonal,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/421961002,Hypersensitivity,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/42201002,Nasal dryness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/422400008,Vomiting,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/422400008,Vomiting,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/422400008,Vomiting,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/422504002,Ischaemic stroke,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/422587007,Nausea,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/422587007,Nausea,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/422587007,Nausea,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/42343007,Cardiac failure congestive,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/42343007,Cardiac failure congestive,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/42399005,Renal failure,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/42399005,Renal failure,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/42399005,Renal failure,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/42643001,Bladder disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/427461000,Presyncope,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/427461000,Presyncope,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/427898007,Tooth infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/42984000,Night sweats,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/43064006,Hydronephrosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/43064006,Hydronephrosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/43064006,Hydronephrosis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/43116000,Eczema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/432504007,Cerebral infarction,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/43339004,Blood potassium decreased,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/43339004,Hypokalaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/43339004,Hypokalaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/43364001,Abdominal discomfort,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/43364001,Abdominal discomfort,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/43724002,Chills,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/4386001,Bronchospasm,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/439127006,Thrombosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/439127006,Thrombosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/439127006,Thrombosis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/44054006,Type 2 diabetes mellitus,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/44054006,Type 2 diabetes mellitus,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/44054006,Type 2 diabetes mellitus,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/443265004,Cognitive disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/443265004,Cognitive disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/444316004,Seasonal allergy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/445080004,Brain natriuretic peptide increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/445088006,Face oedema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/445088006,Face oedema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/44653001,Erysipelas,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/447096000,Abdominal wall haematoma,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/44843000,Prostatic haemorrhage,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/44882003,Balanitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/449826002,Phimosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/449826002,Phimosis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/45007003,Hypotension,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/45007003,Hypotension,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/45030009,Eye movement disorder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/45338009,Salivary gland enlargement,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/45352006,Muscle spasms,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/45352006,Muscle spasms,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4556007,Gastritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/4556007,Gastritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4556007,Gastritis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/4557003,Angina unstable,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/45647009,Granuloma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/45647009,Granuloma,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/45816000,Pyelonephritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/45816000,Pyelonephritis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/46090001,Balanoposthitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/4740000,Herpes zoster,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/4740000,Herpes zoster,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4754008,Gynaecomastia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/4754008,Gynaecomastia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4800001,Pyuria,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/48167000,Amnesia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48340000,Incontinence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48409008,Rales,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48447003,Cardiac failure chronic,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48447003,Cardiac failure chronic,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/48532005,Muscle strain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4855003,Diabetic retinopathy,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/4855003,Retinopathy,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/48694002,Anxiety,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48694002,Anxiety,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/48694002,Anxiety,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/48724000,Mitral valve incompetence,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48724000,Mitral valve incompetence,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/48724000,Mitral valve incompetence,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/48813009,Lymphopenia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48867003,Bradycardia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/48867003,Bradycardia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/49436004,Atrial fibrillation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/49436004,Atrial fibrillation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/49436004,Atrial fibrillation,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/49563000,Periorbital oedema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/49650001,Dysuria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/49650001,Dysuria,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/49710005,Sinus bradycardia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/49727002,Cough,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/49727002,Cough,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/50417007,Lower respiratory tract infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/50417007,Lower respiratory tract infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/50563003,Seborrhoeic dermatitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/50563003,Seborrhoeic dermatitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/50960005,Haemorrhage,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/51037009,Patella fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/51476001,Nasopharyngitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/51476001,Nasopharyngitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/52072009,Heat stroke,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/52089001,Arteritis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/52254009,Postrenal failure,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/52475004,Dry skin,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/52475004,Dry skin,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/5291005,Blood calcium decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/5291005,Hypocalcaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/5291005,Hypocalcaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/5291005,Hypocalcaemia,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/53084003,Pneumonia bacterial,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/53430007,Breast pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/53619000,Gastric disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/5370000,Atrial flutter,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/53741008,Arteriosclerosis coronary artery,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/53741008,Coronary artery disease,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/54150009,Upper respiratory tract infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/54150009,Upper respiratory tract infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/54150009,Upper respiratory tract infection,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/54556006,Ulna fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/54586004,Abdominal pain lower,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/55033002,Muscle contracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/55162003,Tooth extraction,procedure_occurrence,,2,AE grade 2
+103,SNOMEDCT/55442000,Dyspnoea paroxysmal nocturnal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/55464009,Systemic lupus erythematosus,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/55822004,Hyperlipidaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/55827005,Left ventricular hypertrophy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/55929007,Irritability,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/56018004,Wheezing,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/56018004,Wheezing,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/56170001,Photopsia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/563001,Nystagmus,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/56317004,Alopecia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/56317004,Alopecia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/57054005,Acute myocardial infarction,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/57054005,Acute myocardial infarction,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/57676002,Arthralgia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/57676002,Arthralgia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/57676002,Arthralgia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/58126003,Postoperative wound infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/5888003,Keratitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/59091005,Open wound,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/59118001,Bundle branch block right,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/59282003,Pulmonary embolism,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/59282003,Pulmonary embolism,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/59282003,Pulmonary embolism,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/59299002,Thirst,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/59455009,Metabolic acidosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/59927004,Hepatic failure,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/59931005,Electrocardiogram T wave inversion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/60046008,Pleural effusion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/60046008,Pleural effusion,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/6020002,Tinea pedis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/60573004,Aortic stenosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/60845006,Dyspnoea exertional,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/60845006,Dyspnoea exertional,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/60862001,Tinnitus,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/60862001,Tinnitus,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/61170000,Stomatitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/61170000,Stomatitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/61373006,Bacteriuria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/61401005,Gastric haemorrhage,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/6142004,Influenza,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/6142004,Influenza,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/61582004,Rhinitis allergic,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/61582004,Rhinitis allergic,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/61599003,Phlebitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/62315008,Diarrhoea,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/62315008,Diarrhoea,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/62315008,Diarrhoea,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/62476001,Disorientation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/63467002,Bundle branch block left,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/63491006,Intermittent claudication,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/63491006,Intermittent claudication,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/63532004,Diverticulum intestinal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/63593006,Supraventricular extrasystoles,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/64121000,Peptic ulcer haemorrhage,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/64144002,Rash pruritic,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/64305001,Urticaria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/64305001,Urticaria,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/64379006,Decreased appetite,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/64379006,Decreased appetite,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/64531003,Rhinorrhoea,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/64531003,Rhinorrhoea,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/64662007,Pulmonary infarction,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/6471006,Suicidal ideation,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/64859006,Osteoporosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/64859006,Osteoporosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/65363002,Otitis media,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/6561007,Urethral pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/66308002,Humerus fracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/66308002,Humerus fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/66383009,Gingivitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/66857006,Haemoptysis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/66931009,Hypercalcaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/67362008,Aortic aneurysm,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/67362008,Aortic aneurysm,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/67599009,Pulmonary congestion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/68235000,Nasal congestion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/68235000,Nasal congestion,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/68496003,Colonic polyp,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/68566005,Urinary tract infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/68566005,Urinary tract infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/68566005,Urinary tract infection,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/68962001,Myalgia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/68962001,Myalgia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/68962001,Myalgia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/69322001,Psychotic disorder,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/697990000,Hypogeusia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/698247007,Arrhythmia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/698247007,Arrhythmia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/70076002,Rhinitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/70076002,Rhinitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/70076002,Rhinitis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/70153002,Haemorrhoids,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/70153002,Haemorrhoids,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/703938007,Dermatitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/703938007,Dermatitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/705083008,Eye irritation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/70650003,Calculus bladder,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/706882009,Hypertensive crisis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/70819003,Erythema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/70819003,Erythema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/7093002,Renal colic,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/7093002,Renal colic,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/70995007,Pulmonary hypertension,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/70995007,Pulmonary hypertension,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/715852004,Gastrointestinal infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/71620000,Femur fracture,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/7163005,Urinary tract obstruction,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/7163005,Urinary tract obstruction,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/7163005,Urinary tract obstruction,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/716673006,Upper respiratory fungal infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/718402002,Urine output increased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/71906005,Paronychia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/71908006,Ventricular fibrillation,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/720406004,Asymptomatic bacteriuria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/721730009,Helicobacter infection,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/722192005,Local swelling,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/722223000,Renal cyst,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/724233009,Feeling cold,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/725119006,Rash generalised,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/726490008,Arterial stenosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/72658003,Heat rash,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/72866009,Varicose vein,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/73211009,Diabetes mellitus,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/73211009,Diabetes mellitus,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/73211009,Diabetes mellitus,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/736500007,Nasal polyps,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/74474003,Gastrointestinal haemorrhage,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/75038005,Cerebellar haemorrhage,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/75088002,Micturition urgency,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/75088002,Micturition urgency,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/75183008,Hepatic function abnormal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/75183008,Hepatic function abnormal,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/75183008,Hepatic function abnormal,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/75258004,Food poisoning,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/75591007,Fibula fracture,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/75591007,Fibula fracture,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/75694006,Pancreatitis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/75789001,Onycholysis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/76067001,Sneezing,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/76107004,Spinal column stenosis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/76107004,Spinal column stenosis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/76107004,Spinal column stenosis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/76571007,Septic shock,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/766956009,Ureteric obstruction,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/766956009,Ureteric obstruction,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/76844004,Wound infection,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/76844004,Wound infection,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/77547008,Intervertebral disc degeneration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/77880009,Proctalgia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/77880009,Proctalgia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/78048006,Candidiasis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/781682005,Ocular hyperaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/7847004,Cheilitis,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/789588003,Peripheral sensory neuropathy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/789588003,Peripheral sensory neuropathy,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/7939003,Localised oedema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/7939003,Localised oedema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/8011004,Dysarthria,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/80313002,Palpitations,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/80313002,Palpitations,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/80394007,Hyperglycaemia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/80967001,Dental caries,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/80967001,Dental caries,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/80967001,Dental caries,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/81018009,Radiation injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/81060008,Intestinal obstruction,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/81680005,Neck pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/81680005,Neck pain,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/81680005,Neck pain,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/8186001,Cardiomegaly,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/82014009,Oedema peripheral,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/82014009,Oedema peripheral,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/82014009,Oedema peripheral,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/82271004,Head injury,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/82297005,Sinus congestion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/827160004,Rash erythematous,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/83132003,Abdominal pain upper,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/83132003,Abdominal pain upper,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/83132003,Abdominal pain upper,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/83574008,Sinus arrhythmia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84017003,Bursitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84089009,Hiatus hernia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84114007,Cardiac failure,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84114007,Cardiac failure,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/84114007,Cardiac failure,condition_occurrence,,5,AE grade 5
+103,SNOMEDCT/84229001,Fatigue,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84229001,Fatigue,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/84229001,Fatigue,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/84445001,Joint stiffness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84445001,Joint stiffness,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/84480002,Retching,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/84828003,Leukopenia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/84828003,Leukopenia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/84828003,Leukopenia,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/84849002,Body tinea,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/85305001,Hair growth abnormal,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/85898001,Cardiomyopathy,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/86247009,Intestinal dilatation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/87343002,Prinzmetal angina,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/87386002,Peau d'orange,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/87522002,Iron deficiency anaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/87522002,Iron deficiency anaemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/87522002,Iron deficiency anaemia,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/87715008,Dry mouth,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/87715008,Dry mouth,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/88032003,Hyposmia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/88092000,Muscle atrophy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/88594005,Herpes simplex,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/88594005,Herpes simplex,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/88610006,Cardiac murmur,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/8900005,Hypoproteinaemia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/89077005,Nail discolouration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/89091004,Eyelid oedema,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/89091004,Eyelid oedema,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/89158005,Faecaloma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/89538001,Helicobacter gastritis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/89627008,Blood sodium decreased,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/89627008,Hyponatraemia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/90560007,Gout,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/90560007,Gout,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/90673000,Burning sensation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/91019004,Paraesthesia,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/91019004,Paraesthesia,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/91302008,Sepsis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/93163002,Lipoma,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/93469006,Haemangioma of liver,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95324001,Skin lesion,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95344007,Skin ulcer,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95344007,Skin ulcer,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/95344007,Skin ulcer,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/95361005,Mucosal inflammation,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95361005,Mucosal inflammation,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/95402002,Injection site induration,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95453001,Subdural haematoma,condition_occurrence,,4,AE grade 4
+103,SNOMEDCT/95570007,Nephrolithiasis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95663000,Peripheral motor neuropathy,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95668009,Facial pain,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/95822009,Deafness unilateral,condition_occurrence,,2,AE grade 2
+103,SNOMEDCT/95891005,Influenza like illness,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/9713002,Prostatitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/9713002,Prostatitis,condition_occurrence,,3,AE grade 3
+103,SNOMEDCT/9826008,Conjunctivitis,condition_occurrence,,1,AE grade 1
+103,SNOMEDCT/9826008,Conjunctivitis,condition_occurrence,,2,AE grade 2
+103,Splenic granuloma,Splenic granuloma,condition_occurrence,,1,AE grade 1
+103,Testicular swelling,Testicular swelling,condition_occurrence,,2,AE grade 2
+103,Venous thrombosis limb,Venous thrombosis limb,condition_occurrence,,1,AE grade 1
+103,Wound complication,Wound complication,condition_occurrence,,2,AE grade 2
+118,COUGH INC,COUGH INC,condition_occurrence,,1,AE grade 1
+118,COUGH INC,COUGH INC,condition_occurrence,,2,AE grade 2
+118,DERM FUNG,DERM FUNG,condition_occurrence,,1,AE grade 1
+118,DERM FUNG,DERM FUNG,condition_occurrence,,2,AE grade 2
+118,EMB,EMB,condition_occurrence,,0,AE grade 0
+118,ENDOMETR DIS,ENDOMETR DIS,condition_occurrence,,1,AE grade 1
+118,ENDOMETR DIS,ENDOMETR DIS,condition_occurrence,,2,AE grade 2
+118,FIBRO LUNG,FIBRO LUNG,condition_occurrence,,1,AE grade 1
+118,HEALING ABNORM,HEALING ABNORM,condition_occurrence,,1,AE grade 1
+118,HEM INTRACRAN,HEM INTRACRAN,condition_occurrence,,4,AE grade 4
+118,HYPOTHYR,HYPOTHYR,condition_occurrence,,2,AE grade 2
+118,ICD-10/J84.9,PNEUMONIA INTERSTIT,condition_occurrence,,2,AE grade 2
+118,ICD10/E87.6,HYPOKALEM,condition_occurrence,,1,AE grade 1
+118,ICD10/E87.6,HYPOKALEM,condition_occurrence,,2,AE grade 2
+118,ICD10/I10,HYPERTENS,condition_occurrence,,1,AE grade 1
+118,ICD10/I10,HYPERTENS,condition_occurrence,,2,AE grade 2
+118,ICD10/I10,HYPERTENS,condition_occurrence,,3,AE grade 3
+118,ICD10/K62.5,HEM RECTAL,condition_occurrence,,1,AE grade 1
+118,ICD10/K92.2,HEM GI,condition_occurrence,,3,AE grade 3
+118,ICD10/L26,DERM EXFOL,condition_occurrence,,1,AE grade 1
+118,ICD10/L26,DERM EXFOL,condition_occurrence,,2,AE grade 2
+118,ICD10/L26,DERM EXFOL,condition_occurrence,,3,AE grade 3
+118,ICD10/L26,DERM EXFOL,condition_occurrence,,4,AE grade 4
+118,ICD10/L51.9,ERYTHEMA MULT,condition_occurrence,,1,AE grade 1
+118,ICD10/L51.9,ERYTHEMA MULT,condition_occurrence,,2,AE grade 2
+118,ICD10/L58.9,RADIC EPYTHELITIS,condition_occurrence,,1,AE grade 1
+118,ICD10/L91.9,HYPERTROPHY SKIN,condition_occurrence,,1,AE grade 1
+118,ICD10/M79.2,NEURITIS,condition_occurrence,,1,AE grade 1
+118,ICD10/N85.0,HYPERPLASIA ENDOMETR,condition_occurrence,,1,AE grade 1
+118,ICD10/N85.0,HYPERPLASIA ENDOMETR,condition_occurrence,,2,AE grade 2
+118,ICD10/T66,RADIAT INJ,condition_occurrence,,1,AE grade 1
+118,ICD10/T66,RADIAT INJ,condition_occurrence,,2,AE grade 2
+118,ICD10CM/B37.0,MONILIA ORAL,condition_occurrence,,1,AE grade 1
+118,ICD10CM/B37.0,MONILIA ORAL,condition_occurrence,,2,AE grade 2
+118,ICD10CM/B37.0,MONILIA ORAL,condition_occurrence,,3,AE grade 3
+118,ICD10CM/B37.3,MONILIA VAGINA,condition_occurrence,,1,AE grade 1
+118,ICD10CM/B37.3,MONILIA VAGINA,condition_occurrence,,2,AE grade 2
+118,ICD10CM/B37.3,MONILIA VAGINA,condition_occurrence,,3,AE grade 3
+118,ICD10CM/E21.5,PARATHYR DIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/E78.00,HYPERCHOLESTEREM,condition_occurrence,,1,AE grade 1
+118,ICD10CM/E83.52,HYPERCALCEM,condition_occurrence,,1,AE grade 1
+118,ICD10CM/E83.52,HYPERCALCEM,condition_occurrence,,2,AE grade 2
+118,ICD10CM/G93.40,ENCEPHALOPATHY,condition_occurrence,,3,AE grade 3
+118,ICD10CM/H04.9,LACRIMATION DIS,condition_occurrence,,1,AE grade 1
+118,ICD10CM/H04.9,LACRIMATION DIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/H43.9,VITREOUS DIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/I31.30,EFFUS PERICARD,condition_occurrence,,1,AE grade 1
+118,ICD10CM/I31.30,EFFUS PERICARD,condition_occurrence,,4,AE grade 4
+118,ICD10CM/J90,EFFUS PLEURAL,condition_occurrence,,1,AE grade 1
+118,ICD10CM/J90,EFFUS PLEURAL,condition_occurrence,,2,AE grade 2
+118,ICD10CM/K52.9,ENTERITIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/K74.60,LIVER CIRRHO,condition_occurrence,,2,AE grade 2
+118,ICD10CM/L02.92,FURUNCULOSIS,condition_occurrence,,1,AE grade 1
+118,ICD10CM/L02.92,FURUNCULOSIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/L60.9,NAIL DIS,condition_occurrence,,1,AE grade 1
+118,ICD10CM/L60.9,NAIL DIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/N85.2,UTER ENLARGE,condition_occurrence,,1,AE grade 1
+118,ICD10CM/N85.9,UTER DIS,condition_occurrence,,2,AE grade 2
+118,ICD10CM/N93.9,HEM UTER,condition_occurrence,,3,AE grade 3
+118,ICD10CM/N93.9,HEM VAGINAL,condition_occurrence,,1,AE grade 1
+118,ICD10CM/N93.9,HEM VAGINAL,condition_occurrence,,2,AE grade 2
+118,ICD10CM/R45.86,EMOTION LABIL,condition_occurrence,,1,AE grade 1
+118,ICD10CM/R45.86,EMOTION LABIL,condition_occurrence,,2,AE grade 2
+118,ICD10CM/R45.86,EMOTION LABIL,condition_occurrence,,3,AE grade 3
+118,ICD10CM/R63.0,ANOREXIA,condition_occurrence,,1,AE grade 1
+118,ICD10CM/R63.0,ANOREXIA,condition_occurrence,,2,AE grade 2
+118,ICD10CM/R68.82,LIBIDO DEC,condition_occurrence,,1,AE grade 1
+118,ICD10CM/R68.82,LIBIDO DEC,condition_occurrence,,2,AE grade 2
+118,ICD10CM/R73.9,HYPERGLYCEM,condition_occurrence,,1,AE grade 1
+118,ICD10CM/R73.9,HYPERGLYCEM,condition_occurrence,,2,AE grade 2
+118,ICD10CM/R73.9,HYPERGLYCEM,condition_occurrence,,3,AE grade 3
+118,ICD10CM/R74.8,ENZYME ABNORM,condition_occurrence,,1,AE grade 1
+118,ICD10CM/R74.8,ENZYME ABNORM,condition_occurrence,,2,AE grade 2
+118,INFECTION (DOCUMENTED CLINICALLY OR MICROBIOLOGICALLY WITH GR3 OR 4 NEUTROPENIA),INFECTION (DOCUMENTED CLINICALLY OR MICROBIOLOGICALLY WITH GR3 OR 4 NEUTROPENIA),condition_occurrence,,4,AE grade 4
+118,INFECTION WITHOUT NEUTROPENIA,INFECTION WITHOUT NEUTROPENIA,condition_occurrence,,1,AE grade 1
+118,INFECTION WITHOUT NEUTROPENIA,INFECTION WITHOUT NEUTROPENIA,condition_occurrence,,2,AE grade 2
+118,INFECTION WITHOUT NEUTROPENIA,INFECTION WITHOUT NEUTROPENIA,condition_occurrence,,3,AE grade 3
+118,"INFECTION/FEBRILE NEUTROPENIA-OTHER (SPECIFY, __________)","INFECTION/FEBRILE NEUTROPENIA-OTHER (SPECIFY, __________)",condition_occurrence,,2,AE grade 2
+118,LOINC/85318-4,HER2 IHC Result,measurement,,0,HER2 IHC score 0
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,0,Karnofsky score 0
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,20,Karnofsky score 20
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,30,Karnofsky score 30
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,40,Karnofsky score 40
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,50,Karnofsky score 50
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,60,Karnofsky score 60
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,70,Karnofsky score 70
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,80,Karnofsky score 80
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,90,Karnofsky score 90
+118,LOINC/89243-0,Karnofsky Performance Status,measurement,%,100,Karnofsky score 100
+118,LYMPHADENO,LYMPHADENO,condition_occurrence,,1,AE grade 1
+118,MEDDRA/10022095,INJECT SITE REACT,condition_occurrence,,1,AE grade 1
+118,MEDDRA/10022095,INJECT SITE REACT,condition_occurrence,,2,AE grade 2
+118,MUSCULOSKELETAL - OTHER: LEFT SHOULDER,MUSCULOSKELETAL - OTHER: LEFT SHOULDER,condition_occurrence,,1,AE grade 1
+118,MedDRA/10022098,INFLAM INJECT SITE,condition_occurrence,,2,AE grade 2
+118,MedDRA/10022098,INFLAM INJECT SITE,condition_occurrence,,3,AE grade 3
+118,NEURITIS PERIPH,NEURITIS PERIPH,condition_occurrence,,1,AE grade 1
+118,OSTEOPOROSIS FRACT,OSTEOPOROSIS FRACT,condition_occurrence,,2,AE grade 2
+118,PARALYSIS EXTRAOCUL,PARALYSIS EXTRAOCUL,condition_occurrence,,1,AE grade 1
+118,PERSON DIS,PERSON DIS,condition_occurrence,,1,AE grade 1
+118,PERSON DIS,PERSON DIS,condition_occurrence,,2,AE grade 2
+118,PHLEB,PHLEB,condition_occurrence,,1,AE grade 1
+118,PHLEB,PHLEB,condition_occurrence,,2,AE grade 2
+118,RASH MAC PAP,RASH MAC PAP,condition_occurrence,,1,AE grade 1
+118,RASH MAC PAP,RASH MAC PAP,condition_occurrence,,2,AE grade 2
+118,RASH MAC PAP,RASH MAC PAP,condition_occurrence,,3,AE grade 3
+118,REACT UNEVAL,REACT UNEVAL,condition_occurrence,,3,AE grade 3
+118,SALIVA INC,SALIVA INC,condition_occurrence,,1,AE grade 1
+118,SKIN DIS,SKIN DIS,condition_occurrence,,1,AE grade 1
+118,SKIN DIS,SKIN DIS,condition_occurrence,,2,AE grade 2
+118,SKIN DIS,SKIN DIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/108366004,NEOPL UTER,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/108366004,NEOPL UTER,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/108366004,NEOPL UTER,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/108367008,NEOPL CERVIX,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/108369006,NEOPL BREAST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/108369006,NEOPL BREAST,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/109994006,MYELOPROLIF DIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/111356006,ENTEROCOL,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/11381005,ACNE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/11381005,ACNE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/118248007,EYE DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/118248007,EYE DIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/12584003,PAIN BONE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/12584003,PAIN BONE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/12584003,PAIN BONE,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/126485001,URTICARIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/127034005,PANCYTOPENIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/128045006,CELLULITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/128045006,CELLULITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/128045006,CELLULITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/128053003,THROMBOPHLEB DEEP,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/128053003,THROMBOPHLEB DEEP,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/128241005,HEPATITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/128477000,ABSCESS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/128477000,ABSCESS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/12856003,VEIN VARICOSE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/12856003,VEIN VARICOSE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/1415005,LYMPHANGITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/14302001,AMENORRHEA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/14302001,AMENORRHEA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/14760008,CONSTIP,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/14760008,CONSTIP,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/14760008,CONSTIP,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/161712005,MENOPAUSE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/161712005,MENOPAUSE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/161891005,PAIN BACK,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/161891005,PAIN BACK,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/161891005,PAIN BACK,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/162031009,DYSPEPSIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/162031009,DYSPEPSIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/162031009,DYSPEPSIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/162116003,URIN FREQUENCY,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/162290004,DRY EYE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/162290004,DRY EYE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/16269008,NEURALGIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/16269008,NEURALGIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/16269008,NEURALGIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/165232002,INCONTIN URIN,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/166643006,SGPT INC,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/166643006,SGPT INC,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/166643006,SGPT INC,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/166643006,SGPT INC,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/166717003,GGTP INC,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/166717003,GGTP INC,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/166717003,LDH INC,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/166717003,PHOSPHATASE ALK INC,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/166717003,SGOT INC,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/166717003,SGOT INC,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/166717003,SGOT INC,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/166717003,SGOT INC,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/16761005,ESOPHAGITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/17338001,EXTRASYSTOLES VENT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/190855004,HYPOMAGNESEM,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/193462001,INSOMNIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/193462001,INSOMNIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/193462001,INSOMNIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/193570009,CATARACT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/193570009,CATARACT,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/195967001,ASTHMA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/20262006,ATAXIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/20262006,ATAXIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/21522001,PAIN ABDO,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/21522001,PAIN ABDO,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/22253000,PAIN,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/22253000,PAIN,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/22253000,PAIN,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/22253000,PAIN,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/22325002,GAIT ABNORM,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/230690007,CEREBROVASC ACCID,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/233604007,PNEUMONIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/233604007,PNEUMONIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/234097001,LYMPHEDEMA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/234097001,LYMPHEDEMA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/234097001,LYMPHEDEMA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/237101004,LEUKORRHEA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/237101004,LEUKORRHEA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/238848009,HAIR DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/238848009,HAIR DIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/23986001,GLAUCOMA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/242056005,INJURY ACCID,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/242056005,INJURY ACCID,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/248628002,HYPOVENTIL,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/248945000,LACTATION FEM,observation,,1,AE grade 1
+118,SNOMEDCT/249366005,EPISTAXIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/24982008,DIPLOPIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/25064002,HEADACHE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/25064002,HEADACHE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/25064002,HEADACHE,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/25374005,GASTROENTERITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/25374005,GASTROENTERITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/25374005,GASTROENTERITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/254838004,CARCINOMA BREAST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/26284000,ULCER MOUTH,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/26628009,THINKING ABNORM,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/26628009,THINKING ABNORM,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/266579006,MASTITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/266579006,MASTITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/266579006,MASTITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/267064002,URIN RETENT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/267092007,TASTE PERVERS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/267092007,TASTE PERVERS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/267954009,JOINT DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/26889001,MYOSITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/269166009,TOOTH DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/269166009,TOOTH DIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/269166009,TOOTH DIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/271594007,SYNCOPE,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/271737000,ANEMIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/271737000,ANEMIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/271807003,RASH,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/271807003,RASH,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/271807003,RASH,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/271808008,EDEMA GENERAL,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/271809000,EDEMA PERIPH,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/271809000,EDEMA PERIPH,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/271809000,EDEMA PERIPH,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/27431007,BREAST FIBROCYST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/27431007,BREAST FIBROCYST,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/274671002,PAIN PELVIC,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/274671002,PAIN PELVIC,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/275195005,MUCOUS MEM DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/275195005,MUCOUS MEM DIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/27550009,VASC DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/27550009,VASC DIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/28231008,CHOLECYST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/28231008,CHOLECYST,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/2901004,MELENA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/29857009,PAIN CHEST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/29857009,PAIN CHEST,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/29984004,THROMBOPHLEB,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/301354004,PAIN EAR,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/301826004,VOICE ALTERAT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/302215000,THROMBOCYTOPENIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/302215000,THROMBOCYTOPENIA,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/30800001,VAGINITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/30800001,VAGINITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/30800001,VAGINITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/308698004,FLATUL,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/308698004,FLATUL,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/31541009,SARCOIDOSIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/32398004,BRONCHITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/32398004,BRONCHITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/32398004,BRONCHITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/3253007,SKIN DISCOLOR,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/3253007,SKIN DISCOLOR,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/34014006,INFECT VIRAL,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/34095006,DEHYDRAT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/34095006,DEHYDRAT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/3424008,TACHYCARDIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/3424008,TACHYCARDIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/343087000,DEAF,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/343087000,DEAF,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/35489007,DEPRESSION,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/35489007,DEPRESSION,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/35489007,DEPRESSION,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/35885006,HYPERURICEM,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/36118008,PNEUMOTHORAX,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/36971009,SINUSITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/36971009,SINUSITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/36971009,SINUSITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/372283008,BREAST ENLARGE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/3723001,ARTHRITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/3723001,ARTHRITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/386033004,NEUROPATHY,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/386033004,NEUROPATHY,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/386033004,NEUROPATHY,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/386661006,FEVER,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/386661006,FEVER,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/386661006,FEVER,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/386661006,FEVER,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/386692008,MENORRHAGIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/386804004,MENS DIS,condition_occurrence,,0,AE grade 0
+118,SNOMEDCT/386804004,MENS DIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/386804004,MENS DIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/386804004,MENS DIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/386804004,MENS DIS,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/387742006,AMBLYOPIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/38822007,CYSTITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/38822007,CYSTITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/38822007,CYSTITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/389026000,ASCITES,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/3951002,PROCTITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/3951002,PROCTITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/396275006,ARTHROSIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/396275006,ARTHROSIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/397974008,HYPESTHESIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/399153001,VERTIGO,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/399153001,VERTIGO,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/399939002,HIRSUTISM,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/399939002,HIRSUTISM,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/400047006,VASC DIS PERIPH,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/404640003,DIZZINESS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/404640003,DIZZINESS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/405737000,PHARYNGITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/405737000,PHARYNGITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/405737000,PHARYNGITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/40733004,INFECT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/40733004,INFECT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/40733004,INFECT,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/40733004,INFECT,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/40739000,DYSPHAGIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/40739000,DYSPHAGIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/40917007,CONFUS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/414029004,OPHTHALMITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/414029004,OPHTHALMITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/414029004,OPHTHALMITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/41446000,BLEPHARITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/414795007,ISCHEMIA MYOCARD,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/415690000,SWEAT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/415690000,SWEAT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/41652007,PAIN EYE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/41652007,PAIN EYE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/418363000,PRURITUS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/418363000,PRURITUS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/418363000,PRURITUS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/419076005,ALLERG REACT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/419620001,Death,condition_occurrence,,1,Cause of death - septic toxicity due to chemotherapy
+118,SNOMEDCT/419620001,Death,condition_occurrence,,2,Cause of death - non septic toxicity due to chemotherapy
+118,SNOMEDCT/419620001,Death,condition_occurrence,,3,Cause of death - toxicity due to additional chemotherapy (code 3)
+118,SNOMEDCT/419620001,Death,condition_occurrence,,4,Cause of death - breast cancer
+118,SNOMEDCT/419620001,Death,condition_occurrence,,5,"Cause of death - malignant disease, other than breast"
+118,SNOMEDCT/419620001,Death,condition_occurrence,,6,Cause of death - other
+118,SNOMEDCT/422400008,VOMIT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/422400008,VOMIT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/422587007,NAUSEA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/422587007,NAUSEA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/423488006,PAPILLEDEMA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/423590009,ENTEROCOL PSEUDOMEM,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/423590009,ENTEROCOL PSEUDOMEM,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/43116000,ECZEMA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/43724002,CHILLS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/441457006,CYST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/441457006,CYST,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/445088006,EDEMA FACE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/445088006,EDEMA FACE,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/445088006,EDEMA FACE,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/449918009,CRAMPS LEG,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/449918009,CRAMPS LEG,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/45534005,GLOSSITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/4556007,GASTRITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/45913009,LARYNGITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/46742003,ULCER SKIN,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/46742003,ULCER SKIN,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/4740000,HERPES ZOSTER,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/4740000,HERPES ZOSTER,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/4740000,HERPES ZOSTER,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/48167000,AMNESIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/48694002,ANXIETY,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/48694002,ANXIETY,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/48694002,ANXIETY,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/49710005,BRADYCARDIA SINUS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/50043002,RESPIRAT DIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/50091001,PETECHIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/52475004,SKIN DRY,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/52475004,SKIN DRY,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/52845002,NEPHRITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/53277000,VULVOVAGINITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/53430007,PAIN BREAST,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/53430007,PAIN BREAST,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/56731001,HYPERTONIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/57676002,ARTHRALGIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/57676002,ARTHRALGIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/57676002,ARTHRALGIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/59282003,EMB PULM,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/59927004,LIVER FAIL,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/60728008,ABDO ENLARGE,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/60862001,TINNITUS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/60862001,TINNITUS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/62315008,DIARRHEA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/62315008,DIARRHEA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/64226004,COLITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/64226004,COLITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/64859006,OSTEOPOROSIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/64859006,OSTEOPOROSIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/64859006,OSTEOPOROSIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/64996003,METRORRHAGIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/64996003,METRORRHAGIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/64996003,METRORRHAGIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/65363002,OTITIS MED,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/65363002,OTITIS MED,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/65363002,OTITIS MED,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/66383009,GINGIVITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/66383009,GINGIVITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/66383009,GINGIVITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/67801009,TENOSYNOVITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/68566005,INFECT URIN TRACT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/68566005,INFECT URIN TRACT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/68566005,INFECT URIN TRACT,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/68962001,MYALGIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/68962001,MYALGIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/68962001,MYALGIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/698247007,ARRHYTHMIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/698247007,ARRHYTHMIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/70076002,RHINITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/70076002,RHINITIS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/70076002,RHINITIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/708673009,PAROSMIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/71315007,DYSPAREUNIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/71315007,DYSPAREUNIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/73211009,DIABETES MELL,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/75088002,URIN URGENCY,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/75088002,URIN URGENCY,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/77643000,ECCHYMOSIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/78048006,MONILIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/78048006,MONILIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/79654002,EDEMA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/79654002,EDEMA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/79654002,EDEMA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/7973008,VISION ABNORM,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/7973008,VISION ABNORM,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/80313002,PALPITAT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/80313002,PALPITAT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/80515008,HEPATOMEGALY,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/81680005,PAIN NECK,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/81680005,PAIN NECK,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/83412009,ABSCESS PERIODONT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/83412009,ABSCESS PERIODONT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/83412009,ABSCESS PERIODONT,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/84114007,HEART FAIL,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/84828003,LEUKOPENIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/84828003,LEUKOPENIA,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/84828003,LEUKOPENIA,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/85232009,HEART FAIL LEFT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/85232009,HEART FAIL LEFT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/85232009,HEART FAIL LEFT,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/85898001,CARDIOMYOPATHY,condition_occurrence,,0,AE grade 0
+118,SNOMEDCT/85898001,CARDIOMYOPATHY,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/85898001,CARDIOMYOPATHY,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/86030004,CUSHINGS SYND,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/87715008,DRY MOUTH,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/87715008,DRY MOUTH,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/88594005,HERPES SIMPLEX,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/88594005,HERPES SIMPLEX,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/88594005,HERPES SIMPLEX,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/90128006,PHOTOSENSITIVITY,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/91019004,PARESTHESIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/91081006,VASODILAT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/91081006,VASODILAT,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/91081006,VASODILAT,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/91175000,CONVULS,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/91175000,CONVULS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/91302008,SEPSIS,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/91302008,SEPSIS,condition_occurrence,,4,AE grade 4
+118,SNOMEDCT/91637004,MYASTHENIA,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/91637004,MYASTHENIA,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/95319004,NODULE SKIN,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/95365001,APPLICAT SITE REACT,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/95891005,FLU SYND,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/95891005,FLU SYND,condition_occurrence,,2,AE grade 2
+118,SNOMEDCT/95891005,FLU SYND,condition_occurrence,,3,AE grade 3
+118,SNOMEDCT/9826008,CONJUNCTIVITIS,condition_occurrence,,1,AE grade 1
+118,SNOMEDCT/9826008,CONJUNCTIVITIS,condition_occurrence,,2,AE grade 2
+118,UG DIS,UG DIS,condition_occurrence,,3,AE grade 3
+118,UNTRANSLATABLE,UNTRANSLATABLE,condition_occurrence,,1,AE grade 1
+118,UNTRANSLATABLE,UNTRANSLATABLE,condition_occurrence,,2,AE grade 2
+118,UNTRANSLATABLE,UNTRANSLATABLE,condition_occurrence,,4,AE grade 4
+118,VULVOVAGINAL DIS,VULVOVAGINAL DIS,condition_occurrence,,1,AE grade 1
+118,VULVOVAGINAL DIS,VULVOVAGINAL DIS,condition_occurrence,,2,AE grade 2
+118,WEIGHT DEC,WEIGHT DEC,condition_occurrence,,1,AE grade 1
+118,WEIGHT DEC,WEIGHT DEC,condition_occurrence,,2,AE grade 2
+118,WEIGHT DEC,WEIGHT DEC,condition_occurrence,,3,AE grade 3
+118,WEIGHT INC,WEIGHT INC,condition_occurrence,,1,AE grade 1
+118,WEIGHT INC,WEIGHT INC,condition_occurrence,,2,AE grade 2
+119,LOINC/89247-1,ECOG Performance Status,measurement,STATUS,0,Grade 0 - Fully active
+119,LOINC/89247-1,ECOG Performance Status,measurement,STATUS,1,Grade 1 - Restricted strenuous activity
+119,LOINC/89247-1,ECOG Performance Status,measurement,STATUS,2,"Grade 2 - Ambulatory and able to perform self-care, unable to work"
+119,LOINC/89247-1,ECOG Performance Status,measurement,STATUS,3,"Grade 3 - Limited self-care, in bed or chair more than half of waking hours"
+119,LOINC/89247-1,ECOG Performance Status,measurement,STATUS,4,Grade 4 - Completely disabled
+121,LOINC/89247-1,ECOG Performance Status,measurement,,0,Grade 0 - Fully active
+121,LOINC/89247-1,ECOG Performance Status,measurement,,1,Grade 1 - Restricted strenuous activity
+121,LOINC/89247-1,ECOG Performance Status,measurement,,2,"Grade 2 - Ambulatory and able to perform self-care, unable to work"
+121,LOINC/89247-1,ECOG Performance Status,measurement,,3,"Grade 3 - Limited self-care, in bed or chair more than half of waking hours"
+121,LOINC/89247-1,ECOG Performance Status,measurement,,4,Grade 4 - Completely disabled
+121,SNOMEDCT/372278000,Gleason Score,observation,,7,Gleason score category 7
+122,LOINC/89247-1,ECOG Performance Status,measurement,,0,Grade 0 - Fully active
+122,LOINC/89247-1,ECOG Performance Status,measurement,,1,Grade 1 - Restricted strenuous activity
+122,LOINC/89247-1,ECOG Performance Status,measurement,,2,"Grade 2 - Ambulatory and able to perform self-care, unable to work"
+122,LOINC/89247-1,ECOG Performance Status,measurement,,3,"Grade 3 - Limited self-care, in bed or chair more than half of waking hours"
+122,LOINC/89247-1,ECOG Performance Status,measurement,,4,Grade 4 - Completely disabled
+127,BRWSING (RECTAL),BRWSING (RECTAL),condition_occurrence,,2,AE grade 2
+127,DISORDER RETROSTERNAL,DISORDER RETROSTERNAL,condition_occurrence,,1,AE grade 1
+127,DISTORTION RIGHT MORTISE JOINT,DISTORTION RIGHT MORTISE JOINT,condition_occurrence,,1,AE grade 1
+127,DISTURBED REACTIVITY,DISTURBED REACTIVITY,condition_occurrence,,3,AE grade 3
+127,DYSPNEA / CHEST PAIN,DYSPNEA / CHEST PAIN,condition_occurrence,,1,AE grade 1
+127,EPITELIT,EPITELIT,condition_occurrence,,3,AE grade 3
+127,FIBROUS TISSUE RIGHT BREAST 3 X 2MM,FIBROUS TISSUE RIGHT BREAST 3 X 2MM,observation,,1,AE grade 1
+127,GASTROINTESTINAL MONILIASIS,GASTROINTESTINAL MONILIASIS,condition_occurrence,,2,AE grade 2
+127,HERPES ZOSTER INFECTION AT RIGHT CHEST W,HERPES ZOSTER INFECTION AT RIGHT CHEST W,condition_occurrence,,2,AE grade 2
+127,HICKMAN LINE INFECTION,HICKMAN LINE INFECTION,condition_occurrence,,2,AE grade 2
+127,Histology CR,Histology CR,observation,,1,Histology CR code 1
+127,Histology CR,Histology CR,observation,,2,Histology CR code 2
+127,Histology CR,Histology CR,observation,,3,Histology CR code 3
+127,Histology CR,Histology CR,observation,,4,Histology CR code 4
+127,ICD-10/E04.0,STRUMA DIFFUSA (BILATERALIS),condition_occurrence,,1,AE grade 1
+127,ICD-10/J18.9,PNEUMONIT,condition_occurrence,,2,AE grade 2
+127,ICD10/B37.3,VAGINAL MONILIASIS,condition_occurrence,,1,AE grade 1
+127,ICD10/B37.3,VAGINAL MONILIASIS,condition_occurrence,,2,AE grade 2
+127,ICD10/L90.5,FIBROSIS IN SCAR RIGHT THORAX,condition_occurrence,,1,AE grade 1
+127,ICD10/T66,RADIATION REACTION,condition_occurrence,,1,AE grade 1
+127,ICD10CM/H26.9,CATARACT NOS,condition_occurrence,,2,AE grade 2
+127,ICD10CM/H91.9,DEAFNESS,condition_occurrence,,1,AE grade 1
+127,ICD10CM/I26.99,THROMBOSIS PULMONARY EMBOLYS,condition_occurrence,,4,AE grade 4
+127,ICD10CM/N64.4,RIGHT BREAST PAIN (MASTECTOMY),condition_occurrence,,1,AE grade 1
+127,ICD10CM/R22.41,TISSUE GROWTH (R) LEG,condition_occurrence,,2,AE grade 2
+127,ICD10CM/R23.1,PALLOR,condition_occurrence,,1,AE grade 1
+127,ICD10CM/R29.1,MENINGEAL SYMPTOMS,condition_occurrence,,2,AE grade 2
+127,ICD10CM/R45.86,EMOTIONAL LABILITY,condition_occurrence,,1,AE grade 1
+127,ICD10CM/R45.86,EMOTIONAL LABILITY,condition_occurrence,,2,AE grade 2
+127,ICD10CM/R63.0,ANOREXIA,condition_occurrence,,1,AE grade 1
+127,ICD10CM/R63.0,ANOREXIA,condition_occurrence,,2,AE grade 2
+127,ICD10CM/R68.82,LIBIDO DECREASED,condition_occurrence,,1,AE grade 1
+127,IMPAIRED NERV-FUNCTION FEET,IMPAIRED NERV-FUNCTION FEET,condition_occurrence,,1,AE grade 1
+127,INCREASED SALIVATION,INCREASED SALIVATION,condition_occurrence,,1,AE grade 1
+127,INDURATION OF SUPRACLAVICLOR FOSSA,INDURATION OF SUPRACLAVICLOR FOSSA,condition_occurrence,,1,AE grade 1
+127,INDURATION OF SUPRACLAVICULAR FOSSA,INDURATION OF SUPRACLAVICULAR FOSSA,condition_occurrence,,1,AE grade 1
+127,LEFT NECK LUMP,LEFT NECK LUMP,condition_occurrence,,1,AE grade 1
+127,LEFT OTALGIA HEADACHES,LEFT OTALGIA HEADACHES,condition_occurrence,,2,AE grade 2
+127,LEG PAINS (RIGHT AND LEFT),LEG PAINS (RIGHT AND LEFT),condition_occurrence,,2,AE grade 2
+127,LOINC/MTHU058828,Performance Status,observation,,50,Karnofsky score 50
+127,LOINC/MTHU058828,Performance Status,observation,,60,Karnofsky score 60
+127,LOINC/MTHU058828,Performance Status,observation,,70,Karnofsky score 70
+127,LOINC/MTHU058828,Performance Status,observation,,80,Karnofsky score 80
+127,LOINC/MTHU058828,Performance Status,observation,,90,Karnofsky score 90
+127,LOINC/MTHU058828,Performance Status,observation,,100,Karnofsky score 100
+127,LT HAND LYMPHEDEMA,LT HAND LYMPHEDEMA,condition_occurrence,,1,AE grade 1
+127,MAMMARY BENIGN CYSTS,MAMMARY BENIGN CYSTS,condition_occurrence,,1,AE grade 1
+127,MEDDRA/10022095,INJECTION SITE REACTION,condition_occurrence,,1,AE grade 1
+127,MEDDRA/10022095,INJECTION SITE REACTION,condition_occurrence,,2,AE grade 2
+127,MILD ICHTYOSIS,MILD ICHTYOSIS,condition_occurrence,,1,AE grade 1
+127,MUCOUS MEMBRAN,MUCOUS MEMBRAN,condition_occurrence,,1,AE grade 1
+127,NODULE + TENDERNESS ALONG SCAR,NODULE + TENDERNESS ALONG SCAR,condition_occurrence,,1,AE grade 1
+127,NODULE IN SCAR,NODULE IN SCAR,condition_occurrence,,1,AE grade 1
+127,NODULE LEFT CHEST WALL,NODULE LEFT CHEST WALL,condition_occurrence,,1,AE grade 1
+127,NODULE MASTECTOMY SCAR,NODULE MASTECTOMY SCAR,condition_occurrence,,1,AE grade 1
+127,NODULES IN LEFT SUPRACLAVICULAR FOSSA,NODULES IN LEFT SUPRACLAVICULAR FOSSA,condition_occurrence,,1,AE grade 1
+127,OEDEMA R) SCAPULA,OEDEMA R) SCAPULA,condition_occurrence,,1,AE grade 1
+127,PAIN AND THE EDEMA OF THE RIGHT ARM,PAIN AND THE EDEMA OF THE RIGHT ARM,condition_occurrence,,1,AE grade 1
+127,PICC LINE INFECTION,PICC LINE INFECTION,condition_occurrence,,3,AE grade 3
+127,PRESTEONAL TELEANGIECTONA,PRESTEONAL TELEANGIECTONA,condition_occurrence,,1,AE grade 1
+127,PROTRUBERENCE RT SIDE ABDO SCAR,PROTRUBERENCE RT SIDE ABDO SCAR,condition_occurrence,,1,AE grade 1
+127,SCAR NODULE RESECTION,SCAR NODULE RESECTION,procedure_occurrence,,2,AE grade 2
+127,SHOCK LIVER,SHOCK LIVER,condition_occurrence,,3,AE grade 3
+127,SKIN ARTHRALGIA,SKIN ARTHRALGIA,condition_occurrence,,2,AE grade 2
+127,SKIN CYSTS: SCALP AND THIGH,SKIN CYSTS: SCALP AND THIGH,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/102588006,SENSITIVITY (L) CHEST WALL,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/102588006,SENSITIVITY (L) CHEST WALL,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/108369006,NEOPLASM,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/11381005,ACNE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/116197008,COAGULASE NEGATIVE STAPH,observation,,4,AE grade 4
+127,SNOMEDCT/12063002,(RETAL) BLEEDING,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/12063002,RECTAL HEMORRHAGE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/123851003,MOCOUS MEMBRANE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/12402003,(R) BREAST SCAR TISSUE THICKENING,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/12584003,BONE PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/12584003,BONE PAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/126926005,BREAST NEOPLASM,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/126926005,BREAST NEOPLASM,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/128045006,CELLULITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/128045006,CELLULITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/128045006,CELLULITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/128053003,PHLEBO TROMBOSIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/128477000,ABSCESS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/128477000,ABSZESS LEFT SIDE,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/12856003,VARICOSE VEIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/13791008,ASTHENIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/139394000,NOCTURIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/14302001,AMENORRHEA,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/14302001,AMENORRHEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/14302001,AMENORRHEA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/14560005,FUNGAL DERMATITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/14560005,FUNGAL DERMATITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/14760008,CONSTIPATION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/14760008,CONSTIPATION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/161712005,MENOPAUSE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/161712005,MENOPAUSE,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/161891005,BACK PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/162031009,DYSPEPSIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/162031009,DYSPEPSIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/162116003,URINARY FREQUENCY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/162290004,DRY EYES,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/166717003,ELEVATED ASAT AND ALAT,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/167180005,KIDNEY FUNCTION ABNORMAL,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/16761005,ESOPHAGITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/17790008,NAIL DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/17790008,NAIL DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/19242006,PULMONARY EDEMA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/193462001,INSOMNIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/193462001,INSOMNIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/19829001,LUNG DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/21522001,ABDOMINAL PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/21522001,ABDOMINAL PAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/21522001,ABDOMINAL PAIN,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/22253000,PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/22253000,PAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/22253000,PAIN,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/2237002,CHEST PAIN PLEURETIC,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/228272008,LIBIDO,observation,,1,AE grade 1
+127,SNOMEDCT/230745008,HYDROCEPHALUS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/233604007,PNEUMONIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/233604007,PNEUMONIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/233604007,PNEUMONIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/234097001,LYMPHEDEMA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/234097001,LYMPHEDEMA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/23462007,VULVOVAGINAL DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/235494005,CHRONIC PANCREATITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/237072009,ENDOMETRIAL HYPERPLASIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/237101004,LEUKORRHEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/242056005,ACCIDENTAL INJURY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/247318005,MOUTH METAL TASTE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/248245009,NIGTH SWEAT,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/249366005,EPISTAXIS,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/249366005,EPISTAXIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/25064002,HEADACHE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/25064002,HEADACHE,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/25064002,HEADACHE,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/25374005,GASTROENTERITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/25374005,GASTROENTERITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/262285001,WEIGHT LOSS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/262285001,WEIGHT LOSS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/26628009,THINKING ABNORMAL,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/266474003,BILIAR LITIASIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/266579006,MASTITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/266579006,MASTITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/266579006,MASTITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/267036007,DISNEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/267036007,DYSPNEA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/271594007,SYNCOPE,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/271801002,TASTE PERVERSION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/271801002,TASTE PERVERSION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/271807003,RASH,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/271807003,RASH,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/271807003,SKIN RASH,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/271809000,PERIPHERAL EDEMA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/271809000,PERIPHERAL EDEMA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/271939006,FLUOR VAGINALIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/271939006,VAGINAL HEMORRHAGE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/271939006,VAGINAL HEMORRHAGE,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/274279008,KIDNEY PAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/274663001,PAIN RELATED TO INFECTION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/27550009,VASCULAR DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/275959005,WOUND HEALING DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/289889009,THICK ENDOMETRIUM,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/290070001,(R) BREAST OEDEMA/ERYTHEMA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/29857009,CHEST PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/300025007,BASILOMEXZILION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/301826004,VOICE ALTERATION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/30746006,LYMPHADENOPATHY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/30746006,LYMPHADENOPATHY,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/30800001,INFLAMATION VAGINA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/30800001,VAGINITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/30800001,VAGINITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/30800001,VAGINITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/308698004,FLATULENCE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/309086004,HAND PARAESTHESIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/31053003,LACRIMATION DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/31053003,LACRIMATION DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/3135009,OTITIS EXTERNA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/3135009,OTITIS EXTERNA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/32398004,BRONCHITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/32398004,BRONCHITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/3253007,SKIN DISCOLORATION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/33449004,PERSONALITY DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/33449004,PERSONALITY DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/33449004,PERSONALITY DISORDER,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/33449004,PERSONALITY DISORDER,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/3424008,TACHYCARDIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/34436003,HEMATURIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/34436003,HEMATURIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/35489007,DEPRESSION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/35489007,DEPRESSION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/36118008,PNEUMOTHORAX,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/367391008,MALAISE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/36971009,SINUSITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/36971009,SINUSITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/36971009,SINUSITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/371405004,EYE DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/3716002,GOITER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/3716002,THYROID GLAND SWELLING,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/372283008,BREAST ENLARGEMENT,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/373945007,PERICARDIAL EFFUSION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/373945007,PERICARDIAL EFFUSION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/38341003,HYPERTENSION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/38341003,HYPERTENSION,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/386033004,NEUROPATHY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/386033004,NEUROPATHY,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/386661006,FEVER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/386804004,MENSTRUAL DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/386804004,MENSTRUAL DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/386804004,MENSTRUAL DISORDER,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/387742006,AMBLYOPIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/38822007,CYSTITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/38822007,CYSTITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/38822007,CYSTITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/39021009,REFRACTION DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/396275006,ARTHROSIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/397540003,VISION DISTURBANSES,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/397974008,HYPESTHESIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/39898005,SLEEP DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/399153001,VERTIGO,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/399153001,VERTIGO,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/402294001,DRY SORE LIPS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/404640003,DIZZINESS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/405737000,PHARYNGITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/405737000,PHARYNGITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/405737000,PHARYNGITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/40733004,INFECTION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/40733004,INFECTION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/40733004,INFECTION,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/40733004,INFECTION,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/40739000,DYSPHAGIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/40930008,HIPOTHYROIDISM,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/40930008,HYPOTHYROIDISM,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/40930008,HYPOTHYROIDISM,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/414029004,OPHTHALMITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/414029004,OPHTHALMITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/41446000,BLEPHARITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/415690000,SWEATING,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/415690000,SWEATING,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/41652007,EYE PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/41652007,EYE PAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/418363000,PRURITUS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/418363000,PRURITUS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/419076005,ALLERGIC REACTION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/422400008,VOMITING,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/422587007,NAUSEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/422587007,NAUSEA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/42399005,KIDNEY FAILURE,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/424196004,NERVOUSNESS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/43116000,ECZEMA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/43339004,HYPOKALEMIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/43752006,ENTEROCOLITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/439127006,THROMBOSIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/43994002,HYPOKINESIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/441457006,CYST,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/449918009,LEG CRAMPS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/4556007,GASTRITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/4556007,GASTRITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/45913009,LARYNGITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/46742003,SKIN ULCER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/4740000,HERPES ZOSTER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/4740000,HERPES ZOSTER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/4740000,HERPES ZOSTER,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/48167000,AMNESIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/48694002,ANXIETY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/49436004,ATRIAL FIBRILLATION,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/49601007,CARDIOVASCULAR DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/49601007,CARDIOVASCULAR DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/49601007,CARDIOVASCULAR DISORDER,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/49650001,DYSURIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/50960005,HEMORRHAGE,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/50960005,HEMORRHAGE,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/50960005,HEMORRHAGE,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/51615001,LUNG FIBROSIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/52475004,DRY SKIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/52475004,DRY SKIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/53277000,VULVOVAGINITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/53430007,BREAST PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/56317004,ALOPECIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/57676002,ARTHRALGIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/57676002,ARTHRALGIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/57676002,JOINT - PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/57676002,JOINT-PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/5888003,KERATITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/59282003,PULMONARY EMBOLUS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/59299002,THIRST,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/5964004,RECTAL DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/60046008,PLEURAL EFFUSION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/60046008,PLEURAL EFFUSION,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/60728008,ABDOMEN ENLARGED,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/60862001,TINNITUS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/61170000,STOMATITIS,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/61599003,PHLEBITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/62315008,DIARRHEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/62315008,DIARRHEA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/62731002,COUGH INCREASED,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/62731002,COUGH INCREASED,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/64156001,THROMBOPHLEBITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/64156001,THROMBOPHLEBITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/64156001,THROMBOPHLEBITIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/64531003,RHNORRHOEA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/65363002,OTITIS MEDIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/65363002,OTITIS MEDIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/65363002,OTITIS MEDIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/66383009,GINGIVITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/66383009,GINGIVITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/66857006,HAEMOPYTOSIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/67801009,TENOSYNOVITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/68566005,URINARY TRACT INFECTION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/68566005,URINARY TRACT INFECTION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/68566005,URINARY TRACT INFECTION,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/68962001,MYALGIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/68962001,MYALGIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/698247007,ARRHYTHMIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/698247007,ARRHYTHMIA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/70076002,RHINITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/70076002,RHINITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/708673009,PAROSMIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/73211009,DIABETES MELLITUS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/74474003,GASTROINTESTINAL HEMORRHAGE,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/78048006,MONILIASIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/79654002,EDEMA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/79654002,EDEMA,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/7973008,ABNORMAL VISION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/7973008,ABNORMAL VISION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/79740000,ORAL MONILIASIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/79740000,ORAL MONILIASIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/80313002,PALPITATION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/8036001,HYPERHYDRATION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/80394007,HYPERGLYCEMIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/80967001,TOOTH CARIES,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/81018009,RADIATION INJURY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/81018009,RADIATION INJURY,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/81018009,RADIATION INJURY,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/816159004,WEIGHT GAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/816159004,WEIGHT GAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/81680005,NECK PAIN,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/81680005,NECK PAIN,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/81680005,PAIN NECK,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/82991003,ACHES PAINS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/83412009,PERIODONTAL ABSCESS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/83412009,PERIODONTAL ABSCESS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/83412009,PERIODONTAL ABSCESS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/84017003,BURSITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/84828003,LEUKOPENIA,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/84828003,LEUKOPENIA,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/87715008,DRY MOUTH,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/87715008,DRY MOUTH,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/878820003,RHINOCONJUNCTIVITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/88594005,HERPES SIMPLEX,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/88594005,HERPES SIMPLEX,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/91019004,PARESTHESIA,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/91081006,VASODILATATION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/91081006,VASODILATATION,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/91081006,VASODILATATION,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/91175000,CONVULSION,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/91302008,SEPSIS,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/91302008,SEPSIS,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/95320005,SKIN DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/95320005,SKIN DISORDER,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/95320005,SKIN DISORDER,condition_occurrence,,3,AE grade 3
+127,SNOMEDCT/95320005,SKIN DISORDER,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/95351003,MUCOUS MEMBRANE DISORDER,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/95351003,MUCOUS MEMBRANE DISORDER,condition_occurrence,,4,AE grade 4
+127,SNOMEDCT/95391000,INJECTION SITE INFLAMMATION,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/95662005,NEUROPATHY-SENSORY,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/95891005,FLU SYNDROME,condition_occurrence,,0,AE grade 0
+127,SNOMEDCT/95891005,FLU SYNDROME,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/95891005,FLU SYNDROME,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/9826008,CONJUNCTIVITIS,condition_occurrence,,1,AE grade 1
+127,SNOMEDCT/9826008,CONJUNCTIVITIS,condition_occurrence,,2,AE grade 2
+127,SNOMEDCT/9826008,CONJUNCTIVITIS,condition_occurrence,,3,AE grade 3
+127,SPUTUM INCREASED,SPUTUM INCREASED,condition_occurrence,,1,AE grade 1
+127,SUBCUTANEOUS LESIONS,SUBCUTANEOUS LESIONS,condition_occurrence,,1,AE grade 1
+127,TENDERNESS OF LEFT RIB,TENDERNESS OF LEFT RIB,condition_occurrence,,1,AE grade 1
+127,TENDERNESS OF LEFT RIBE,TENDERNESS OF LEFT RIBE,condition_occurrence,,1,AE grade 1
+127,THICKENING LEFT CHEST WALL,THICKENING LEFT CHEST WALL,condition_occurrence,,1,AE grade 1
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,20,Karnofsky score 20
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,30,Karnofsky score 30
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,50,Karnofsky score 50
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,60,Karnofsky score 60
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,70,Karnofsky score 70
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,80,Karnofsky score 80
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,90,Karnofsky score 90
+128,LOINC/89243-0,KARNOFSKY PERFORMANCE STATUS,measurement,%,100,Karnofsky score 100

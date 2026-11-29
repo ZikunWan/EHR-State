@@ -5,6 +5,8 @@ import os
 import pandas as pd
 from tqdm import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
+
 
 def read_json(path):
     with open(path) as f:
@@ -27,78 +29,33 @@ def code_description(code, mapping):
     return mapping.get(code)
 
 
-def load_dictionaries(clmbr_dir):
-    token_2_code = read_json(os.path.join(clmbr_dir, "token_2_code.json"))
-    token_2_description = read_json(os.path.join(clmbr_dir, "token_2_description.json"))
-
-    main = {}
-    for token, code in token_2_code.items():
-        description = token_2_description[token]
-        if description and description != code and description != "None":
-            main[code] = description
-
-    dictionaries = {
-        "main": main,
-        "cpt4": read_json(os.path.join(clmbr_dir, "cpt4_code.json")),
-        "icd10pcs": read_json(os.path.join(clmbr_dir, "icd10pcs.json")),
-        "icdo3": read_json(os.path.join(clmbr_dir, "ICD03_code.json")),
-    }
-    for namespace, name in (("CPT4", "cpt4"), ("ICD10PCS", "icd10pcs"), ("ICDO3", "icdo3")):
-        for code, description in dictionaries[name].items():
-            main.setdefault(f"{namespace}/{code}", description)
-    return dictionaries
-
-
-def get_description(code, dictionaries):
-    if pd.isna(code):
-        return ""
-
-    code = str(code)
-    if code.startswith("CARE_SITE/"):
-        return code
-    if code in dictionaries["main"]:
-        return dictionaries["main"][code]
-    if code.startswith("CPT4/"):
-        return dictionaries["cpt4"].get(code.split("/", 1)[1], "")
-    if code.startswith("ICD10PCS/"):
-        return dictionaries["icd10pcs"].get(code.split("/", 1)[1], "")
-    if code.startswith("ICDO3/"):
-        return dictionaries["icdo3"].get(code.split("/", 1)[1], "")
-    return ""
-
-
-def generate_patient_ehr(args):
-    os.makedirs(args.output_dir, exist_ok=True)
-    os.makedirs(args.output_utils_dir, exist_ok=True)
-
-    dictionaries = load_dictionaries(args.clmbr_dir)
-    df = pd.read_csv(args.ehrshot_csv, low_memory=False)
-    for code in df["code"].dropna().astype(str).unique():
-        if code.startswith("CARE_SITE/"):
-            dictionaries["main"][code] = code
-    with open(os.path.join(args.output_utils_dir, "code_2_description.json"), "w") as f:
-        json.dump(dictionaries["main"], f)
+def generate_patient_ehr(raw_path: str, code_mapping: str, output_dir: str) -> None:
+    if os.path.exists(output_dir):
+        raise FileExistsError(output_dir)
+    descriptions = load_code_descriptions(code_mapping)
+    df = pd.read_csv(raw_path, low_memory=False)
 
     columns = ["omop_table", "code", "description", "start", "end", "value", "unit"]
     drop_columns = ["Unnamed: 0", "patient_id", "visit_id"]
 
+    os.makedirs(output_dir)
     for patient_id, patient_df in tqdm(df.groupby("patient_id"), desc="patients"):
         patient_df = patient_df.drop(columns=drop_columns).copy()
         patient_df["description"] = patient_df["code"].apply(
-            lambda code: get_description(code, dictionaries)
+            lambda code: code_description(code, descriptions) if pd.notna(code) else None
         )
         patient_df = patient_df[columns].sort_values("start")
-        patient_df.to_csv(os.path.join(args.output_dir, f"{patient_id}.csv"), index=False)
+        patient_df.to_csv(os.path.join(output_dir, f"{patient_id}.csv"), index=False)
 
 
-def parse_args():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--ehrshot_csv", required=True)
-    parser.add_argument("--clmbr_dir", required=True)
-    parser.add_argument("--output_dir", required=True)
-    parser.add_argument("--output_utils_dir", required=True)
-    return parser.parse_args()
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate EHRSHOT patient timelines")
+    parser.add_argument("--config", default=DATA_CONFIGS["ehrshot"])
+    parser.add_argument("--output-dir")
+    args = parser.parse_args()
+    paths = load_paths(args.config, "ehrshot")
+    generate_patient_ehr(paths["raw"], paths["code_mapping"], args.output_dir or paths["timeline"])
 
 
 if __name__ == "__main__":
-    generate_patient_ehr(parse_args())
+    main()

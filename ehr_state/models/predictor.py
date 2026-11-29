@@ -6,7 +6,11 @@ import torch
 import torch.nn.functional as F
 
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
-from ehr_state.models.precomputed_embedding_adapter import PrecomputedEmbeddingAdapter
+from ehr_state.models.precomputed_embedding_adapter import (
+    LABEL_PROJECTIONS,
+    SEMANTIC_TEMPERATURE,
+    PrecomputedEmbeddingAdapter,
+)
 
 
 def shared_history_loss(
@@ -14,24 +18,9 @@ def shared_history_loss(
     labels: torch.Tensor,
     sample_ids: torch.Tensor,
     batch_size: int,
-    transition: tuple[torch.Tensor, torch.Tensor] | None = None,
-    transition_weights: tuple[float, float] | None = None,
 ) -> torch.Tensor:
-    """Sum the mean target loss for each history, with optional transition supervision."""
+    """Sum the mean target cross-entropy for each history."""
     losses = F.cross_entropy(logits.float(), labels.long(), reduction="none")
-    if transition is not None:
-        indices, before = transition
-        scores = logits[indices].float()
-        before_score = scores.gather(1, before[:, None]).squeeze(1)
-        same_class = torch.arange(scores.shape[1], device=scores.device) == before[:, None]
-        change_score = scores.masked_fill(same_class, -torch.inf).logsumexp(1) - before_score
-        changed = labels[indices] != before
-        unchanged_weight, changed_weight = transition_weights
-        weights = torch.where(changed, changed_weight, unchanged_weight)
-        auxiliary = F.binary_cross_entropy_with_logits(
-            change_score, changed.float(), weight=weights, reduction="none"
-        )
-        losses = losses.index_add(0, indices, auxiliary)
     sums = losses.new_zeros(batch_size).scatter_add_(0, sample_ids, losses)
     counts = losses.new_zeros(batch_size).scatter_add_(0, sample_ids, torch.ones_like(losses))
     if (counts == 0).any():
@@ -40,7 +29,7 @@ def shared_history_loss(
 
 
 class SemanticSFT(PrecomputedEmbeddingAdapter):
-    """Classify each target against its task's fixed semantic prototypes."""
+    """Classify patient states against the label embeddings for each task."""
 
     def __init__(
         self,
@@ -48,22 +37,24 @@ class SemanticSFT(PrecomputedEmbeddingAdapter):
         embeddings: torch.Tensor,
         prototypes: torch.Tensor,
         mask: torch.Tensor,
-        use_state_projection: bool = True,
+        *,
+        label_projection: str,
     ) -> None:
+        if label_projection not in LABEL_PROJECTIONS:
+            raise ValueError("An explicit supported label scoring mode is required")
+        if getattr(config, "use_state_projection", False):
+            raise ValueError(
+                "Patient-state downprojection is incompatible with shared label upsampling"
+            )
+        if getattr(config, "label_projection", label_projection) != label_projection:
+            raise ValueError("Checkpoint and requested label projections differ")
+        config.label_projection = label_projection
         super().__init__(config, embeddings)
-        self.config.use_state_projection = bool(use_state_projection)
-        if not use_state_projection and config.dim != prototypes.shape[-1]:
-            raise ValueError("Direct semantic scoring requires equal state and label dimensions")
-        self.state_projection = (
-            torch.nn.Linear(config.dim, prototypes.shape[-1])
-            if use_state_projection
-            else torch.nn.Identity()
-        )
-        if use_state_projection:
-            with torch.no_grad():
-                self.state_projection.weight.copy_(torch.eye(config.dim))
-                self.state_projection.bias.zero_()
-        self.register_buffer("task_prototypes", F.normalize(prototypes.float(), dim=-1))
+        if prototypes.ndim != 3 or prototypes.shape[-1] != config.text_dim:
+            raise ValueError("Task prototypes must retain their frozen BioLORD text dimension")
+        if tuple(mask.shape) != tuple(prototypes.shape[:2]):
+            raise ValueError("Prototype mask does not match the task/class dimensions")
+        self.register_buffer("task_prototypes", prototypes.detach().float())
         self.register_buffer("prototype_mask", mask)
 
     def forward(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
@@ -79,23 +70,12 @@ class SemanticSFT(PrecomputedEmbeddingAdapter):
 
     def _forward_supervised(self, batch: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
         states = self.pooled(batch)
-        projected = F.normalize(self.state_projection(states).float(), dim=-1)
         rows, tasks = batch["sample_ids"], batch["task_ids"]
         logits = (
-            torch.einsum("bd,bkd->bk", projected[rows], self.task_prototypes[tasks].float()) / 0.07
+            self.label_cosines(states[rows], self.task_prototypes[tasks]) / SEMANTIC_TEMPERATURE
         )
         logits = logits.masked_fill(~self.prototype_mask[tasks], -torch.inf)
-        transition = None
-        if "transition_rows" in batch:
-            transition = batch["transition_rows"], batch["transition_pre_classes"]
-        total = shared_history_loss(
-            logits,
-            batch["labels"],
-            rows,
-            len(states),
-            transition,
-            getattr(self, "transition_weights", None),
-        )
+        total = shared_history_loss(logits, batch["labels"], rows, len(states))
         return dict(loss_sum=total, logits=logits)
 
 

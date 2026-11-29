@@ -1,0 +1,10 @@
+# The fixed train/val/test CSVs feed a single cache for all 19 Renji tasks.
+renji:
+  raw: ../input/origin/{RENJI_RAW_DIR}  # Directory containing follow_ups/.
+  patient_info: ../input/origin/{RENJI_RAW_DIR}/{RENJI_PATIENT_INFO_CSV}  # Patient master CSV.
+  splits: ../input/metadata/splits/renji
+  timeline: ../input/cache/transfer/renji/.work/timeline
+  text_embeddings: ../input/cache/transfer/renji/.work/component_embeddings.pt
+  patient_sequences: ../input/cache/transfer/renji/.work/patient_sequences.pt
+  ntp_adapter: ../input/cache/training/joint/adapter/adapter.pt
+  downstream: ../input/cache/transfer/renji/clinical

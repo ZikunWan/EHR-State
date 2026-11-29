@@ -1,0 +1,16 @@
+# Set raw to the directory containing the nine PDS trials.
+pds:
+  raw: ../input/origin/{PDS_RAW_DIR}  # Trial folders with patients/, labels/ and source SAS tables.
+  splits: ../input/metadata/splits/pds
+  normalized: ../input/cache/transfer/pds/.work/normalized
+  timelines: ../input/cache/transfer/pds/.work/timelines
+  sae_samples: ../input/cache/transfer/pds/.work/sae_samples
+  vocabulary: ../input/metadata/pds/vocabulary.pt
+  # With --no-encode-text, read these assets and set clinical to a new output directory.
+  text_assets: ../input/cache/transfer/pds/clinical
+  # The default text encoding uses these three assets.
+  biolord: ../outputs/BioLORD-2023
+  omop_concepts: ../input/utils/omop/CONCEPT.csv
+  loinc_terms: ../input/utils/loinc/Loinc.csv
+  # Contains one task cache per trial and the shared embedding files.
+  clinical: ../input/cache/transfer/pds/clinical

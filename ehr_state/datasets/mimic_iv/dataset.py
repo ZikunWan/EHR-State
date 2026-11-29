@@ -15,10 +15,10 @@ import pyarrow.parquet as pq
 import torch
 from torch.utils.data import Dataset
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.mimic_iv.event_context import age_at_time, event_context
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
 from ehr_state.datasets.mimic_iv.task_info import get_task_info
-from ehr_state.utils import file_signature, read_text
 
 type TimelineBlock = dict[str, Any]
 type TimelineRow = dict[str, Any]
@@ -60,6 +60,29 @@ def _nonempty_text(value: Any) -> str | None:
     if not text or text.lower() in {"nan", "none"}:
         return None
     return text
+
+
+def timeline_block_ranges(value: str, block_count: int) -> list[tuple[int, int]]:
+    """Read the sorted, half-open block ranges emitted by sample generation."""
+    ranges = json.loads(value)
+    if not isinstance(ranges, list) or not ranges:
+        raise ValueError("Expected at least one Timeline block range")
+    previous_end = 0
+    for left, right in ranges:
+        if type(left) is not int or type(right) is not int:
+            raise ValueError("Timeline block bounds must be integers")
+        if not previous_end <= left < right <= block_count:
+            raise ValueError("Timeline block ranges overlap or exceed the patient Timeline")
+        previous_end = right
+    return [(left, right) for left, right in ranges]
+
+
+def event_available_time(occurrence: datetime, item: dict[str, Any]) -> datetime:
+    """Use the later of occurrence and the recorded storage time when available."""
+    stored = _nonempty_text(item.get("storetime"))
+    if stored is None or stored.lower() in {"null", "nat"}:
+        return occurrence
+    return max(occurrence, datetime.fromisoformat(stored))
 
 
 def _first_nonempty(item: dict[str, Any], keys: tuple[str, ...]) -> str | None:
@@ -302,7 +325,8 @@ def read_mimic_iv_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
         relative_hours = sample["times"]
         age_item = store.metadata["component_vocab"]["LOINC/30525-0"]
         age_rows = np.flatnonzero(
-            (sample["item_ids"] == age_item) & sample["numeric_mask"].astype(bool)
+            (sample["item_ids"] == age_item)
+            & sample["numeric_mask"].astype(bool)
             & (relative_hours == 0)
         )
         start = sample["start_time"]
@@ -321,17 +345,27 @@ class MimicIVDataset(Dataset):
 
     @staticmethod
     def from_cache(
-        cache: Mapping | str | os.PathLike[str],
+        cache: Mapping | str | os.PathLike[str] | None = None,
         *,
         split: str,
         sequences: Sequence | str | os.PathLike[str] | None = None,
         max_events: int | None = None,
         component_mapping: np.ndarray | None = None,
+        paths: str = DATA_CONFIGS["mimic_iv"],
     ) -> EncodedTaskDataset:
-        """Open encoded MIMIC-IV task samples using the patient history reader."""
+        """Open the configured clinical cache or an explicitly supplied task cache."""
+        if cache is None:
+            directory = load_paths(paths, "mimic_iv")["downstream"]
+            cache = os.path.join(directory, "task_samples.pt")
+            if sequences is None:
+                sequences = os.path.join(directory, "adapter")
         return EncodedTaskDataset(
-            cache, split=split, sequences=sequences, max_events=max_events,
-            component_mapping=component_mapping, sequence_reader=read_mimic_iv_sequence,
+            cache,
+            split=split,
+            sequences=sequences,
+            max_events=max_events,
+            component_mapping=component_mapping,
+            sequence_reader=read_mimic_iv_sequence,
         )
 
     def __init__(
@@ -345,7 +379,9 @@ class MimicIVDataset(Dataset):
     ) -> None:
         self.root_dir = os.fspath(root_dir)
         self.patient_dir = os.path.join(self.root_dir, "patients_ehr")
-        self.mapping_dir = os.fspath(mapping_dir) if mapping_dir else os.path.join(self.root_dir, "index_mapping")
+        self.mapping_dir = (
+            os.fspath(mapping_dir) if mapping_dir else os.path.join(self.root_dir, "index_mapping")
+        )
         self.sample_info_path = os.fspath(sample_info_path)
         self.itemid_representation = itemid_representation
         if itemid_representation != "description":
@@ -388,7 +424,9 @@ class MimicIVDataset(Dataset):
     def _build_sample(self, index: int) -> DatasetSample:
         sample_info = self.sample_info[index]
         subject_id = str(sample_info["subject_id"])
-        patient_timeline = read_patient_timeline(os.path.join(self.patient_dir, f"{subject_id}.parquet"))
+        patient_timeline = read_patient_timeline(
+            os.path.join(self.patient_dir, f"{subject_id}.parquet")
+        )
 
         context_begin = int(sample_info["context_begin"])
         context_end = int(sample_info["context_end"])
@@ -406,11 +444,39 @@ class MimicIVDataset(Dataset):
             else self.task_info[task_name]
         )
         blocked_event_types = set(task_info["bid_event"])
+        ranges = [(context_begin, context_end)]
+        has_ranges = pd.notna(sample_info.get("context_ranges"))
+        if has_ranges:
+            ranges = timeline_block_ranges(sample_info["context_ranges"], len(patient_timeline))
         context_blocks = [
-            block
-            for block in patient_timeline[context_begin:context_end]
-            if block["file_name"] not in blocked_event_types and block["file_name"] != "patients"
+            patient_timeline[position]
+            for left, right in ranges
+            for position in range(left, right)
+            if patient_timeline[position]["file_name"] not in blocked_event_types | {"patients"}
         ]
+        if has_ranges:
+            cutoff = datetime.fromisoformat(sample_info["prediction_time"])
+            start = sample_info.get("input_start_time")
+            lower = datetime.fromisoformat(start) if pd.notna(start) else None
+            admission = (_nonempty_text(sample_info.get("hadm_id")) or "").removesuffix(".0")
+            filtered = []
+            for block in context_blocks:
+                source = block["file_name"]
+                items = []
+                for item in block["items"]:
+                    occurrence, hadm = event_context(source, item)
+                    if occurrence is None:
+                        continue
+                    available = event_available_time(occurrence, item)
+                    if lower is None:
+                        keep = available <= cutoff
+                    else:
+                        keep = hadm == admission and lower <= occurrence and available < cutoff
+                    if keep:
+                        items.append(item)
+                if items:
+                    filtered.append({**block, "items": items})
+            context_blocks = filtered
         if pretraining:
             admission_id = _nonempty_text(sample_info.get("hadm_id"))
             if admission_id is None:
@@ -522,8 +588,11 @@ def exact_history(
     keep = np.isfinite(times) & (times >= 0)
     hours = None
     if "cutoff_time_ns" in record and int(record["cutoff_time_ns"]) >= 0:
-        start = int(np.datetime64(sequence["start_time"], "ns").astype(np.int64))
-        hours = (int(record["cutoff_time_ns"]) - start) / 3_600_000_000_000
+        if "_event_times_ns" in sequence:
+            keep &= sequence["_event_times_ns"] <= int(record["cutoff_time_ns"])
+        else:
+            start = int(np.datetime64(sequence["start_time"], "ns").astype(np.int64))
+            hours = (int(record["cutoff_time_ns"]) - start) / 3_600_000_000_000
     elif "cutoff" in record:
         keep &= np.arange(len(times)) < int(record["cutoff"])
     elif "cutoff_age" in record:
@@ -581,16 +650,20 @@ class EncodedTaskDataset(Dataset):
             raise ValueError("Expected split train, val, validation, or test")
         if max_events is not None and max_events < 1:
             raise ValueError("max_events must be positive")
+        cache_dir = None
         if isinstance(cache, (str, os.PathLike)):
+            cache_dir = os.path.dirname(os.fspath(cache))
             cache = torch.load(cache, map_location="cpu", weights_only=False)
         self.split = "val" if split == "validation" else split
         cache_split = "validation" if self.split == "val" and "validation" in cache else self.split
         self.records = cache[cache_split]
         self.columns = self.records.get("columns") if isinstance(self.records, Mapping) else None
-        metadata = cache.get("metadata", {})
+        metadata = self.metadata = cache.get("metadata", {})
         self.time_unit = metadata.get("time_unit", "hours")
         if self.time_unit not in {"hours", "days"}:
             raise ValueError("Expected history times in hours or days")
+        if sequences is None and cache_dir is not None and metadata.get("sample_range_version"):
+            sequences = os.path.join(cache_dir, metadata["sequence_cache"])
         if isinstance(sequences, (str, os.PathLike)):
             sequence_split = None if metadata.get("global_sequence_index") else self.split
             sequences = ParquetSequenceStore(
@@ -602,6 +675,15 @@ class EncodedTaskDataset(Dataset):
 
     def __len__(self) -> int:
         return len(self.records) if self.columns is None else len(self.columns["sequence_index"])
+
+    def task_indices(self, task_id: int) -> np.ndarray:
+        """Select rows for a task without loading their patient histories."""
+        if self.columns is not None:
+            return np.flatnonzero(np.asarray(self.columns["task_id"]) == task_id)
+        return np.fromiter(
+            (index for index, record in enumerate(self.records) if record["task_id"] == task_id),
+            dtype=np.int64,
+        )
 
     def __getitem__(self, index: int) -> dict:
         if self.columns is None:
@@ -655,15 +737,19 @@ class ParquetSequenceStore(Sequence):
         if split not in {None, "train", "val", "test"} or cached_shards < 1:
             raise ValueError("Expected train/val/test/None and cached_shards >= 1")
         self.directory = os.path.normpath(directory)
-        complete = json.loads(read_text(os.path.join(self.directory, "complete.json")))
+        with open(os.path.join(self.directory, "complete.json"), encoding="utf-8") as file:
+            complete = json.load(file)
         if complete["format"] != "ehr_state.sharded_ntp.v1":
             raise ValueError("Unsupported sharded NTP cache format")
-        self.cache_identity = {
-            name: file_signature(os.path.join(self.directory, name))
-            for name in ("adapter.pt", "sequence_index.csv", "segments.csv")
-            if os.path.isfile(os.path.join(self.directory, name))
-        }
-        payload = torch.load(os.path.join(self.directory, "adapter.pt"), map_location="cpu", weights_only=False)
+        self.cache_identity = {}
+        for name in ("adapter.pt", "sequence_index.csv", "segments.csv"):
+            path = os.path.join(self.directory, name)
+            if os.path.isfile(path):
+                info = os.stat(path)
+                self.cache_identity[name] = [info.st_size, info.st_mtime_ns]
+        payload = torch.load(
+            os.path.join(self.directory, "adapter.pt"), map_location="cpu", weights_only=False
+        )
         self.metadata = payload["metadata"]
         self.age_days_by_stay: dict[str, float] | None = None
         self.segments = None
@@ -679,14 +765,12 @@ class ParquetSequenceStore(Sequence):
                 keep_default_na=False,
             )
         self.reader = reader
-        if reader is None:
-            from ehr_state.datasets.eicu.dataset import read_eicu_sequence
-
-            self.readers = {"mimic_iv": read_mimic_iv_sequence, "eicu": read_eicu_sequence}
         self.components = np.asarray(payload["event_components"], dtype=np.int64)
         # The adapter and layer-2 cache are sibling directories. Deriving this
         # path keeps a copied training bundle independent of its build machine.
-        self.layer2 = os.path.join((os.path.dirname(self.directory) or "."), "layer2")
+        parent = os.path.dirname(self.directory) or "."
+        tokens = os.path.join(parent, "tokens")
+        self.layer2 = tokens if os.path.isdir(tokens) else os.path.join(parent, "layer2")
         self.shard_signatures = payload["shard_signatures"]
         frame = pd.read_csv(
             os.path.join(self.directory, "sequence_index.csv"),
@@ -755,7 +839,16 @@ class ParquetSequenceStore(Sequence):
         if self._last_sequence is not None and self._last_sequence[0] == index:
             return self._last_sequence[1]
         row = self.index.iloc[index]
-        reader = self.reader if self.reader is not None else self.readers[row["dataset"]]
+        reader = self.reader
+        if reader is None:
+            if row["dataset"] == "mimic_iv":
+                reader = read_mimic_iv_sequence
+            elif row["dataset"] == "eicu":
+                from ehr_state.datasets.eicu.dataset import read_eicu_sequence
+
+                reader = read_eicu_sequence
+            else:
+                raise ValueError(f"Unknown dataset: {row['dataset']}")
         sample = reader(self, row)
         self._last_sequence = (index, sample)
         return sample
@@ -788,6 +881,11 @@ class ParquetSequenceStore(Sequence):
             "numeric_mask": mask.astype(float),
             "type_ids": np.array([types.get(value, 0) for value in table["category"].to_pylist()]),
         }
+        if self.metadata.get("source_index_kind") == "patient_sequence_row":
+            sample["source_indices"] = np.arange(len(table), dtype=np.int64)
+            sample["_event_times_ns"] = (
+                table["time"].to_numpy().astype("datetime64[ns]").astype(np.int64)
+            )
         return sample, times
 
     def read_segments(self, row: pd.Series) -> dict:
@@ -861,9 +959,14 @@ class IndexedTimelineWindows:
 
     def __init__(self, directory, *, source_directory, expected_identity):
         self.directory = os.fspath(directory)
-        metadata = json.loads(read_text(os.path.join(self.directory, "complete.json")))
+        with open(os.path.join(self.directory, "complete.json"), encoding="utf-8") as file:
+            metadata = json.load(file)
         recorded = metadata["source_cache_identity"]
-        if recorded and all(isinstance(value, list) for value in recorded.values()) and recorded != expected_identity:
+        if (
+            recorded
+            and all(isinstance(value, list) for value in recorded.values())
+            and recorded != expected_identity
+        ):
             raise ValueError("Indexed windows belong to a different patient/split/vocabulary cache")
         for name, signature in metadata["signatures"].items():
             stat = os.stat(os.path.join(self.directory, name))
@@ -871,12 +974,17 @@ class IndexedTimelineWindows:
                 raise ValueError(f"Indexed window file changed after verification: {name}")
         self.offsets = np.load(os.path.join(self.directory, "offsets.npy"), mmap_mode="r")
         adapter = torch.load(
-            os.path.join(os.fspath(source_directory), "adapter.pt"), map_location="cpu", weights_only=False
+            os.path.join(os.fspath(source_directory), "adapter.pt"),
+            map_location="cpu",
+            weights_only=False,
         )
         self.components = np.asarray(adapter["event_components"], dtype=np.int64)
         self.arrays = {
             key: np.memmap(
-                os.path.join(self.directory, f"{key}.bin"), mode="r", dtype=dtype, shape=(metadata["events"],)
+                os.path.join(self.directory, f"{key}.bin"),
+                mode="r",
+                dtype=dtype,
+                shape=(metadata["events"],),
             )
             for key, dtype in self.DTYPES.items()
         }

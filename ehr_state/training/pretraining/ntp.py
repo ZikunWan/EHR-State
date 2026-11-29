@@ -4,20 +4,10 @@ from collections.abc import Sequence
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset, Subset
+from torch.utils.data import Dataset
 
 from ehr_state.datasets.mimic_iv.dataset import SEQUENCE_FIELDS as SEQUENCE_FIELDS
 from ehr_state.datasets.mimic_iv.dataset import ParquetSequenceStore
-
-
-class NTPSubset(Subset):
-    """A fixed validation subset retaining the sampler's length/epoch contract."""
-
-    def sample_length(self, index: int) -> int:
-        return self.dataset.sample_length(int(self.indices[index]))
-
-    def set_epoch(self, epoch: int) -> None:
-        self.dataset.set_epoch(epoch)
 
 
 class CausalWindowDataset(Dataset):
@@ -67,6 +57,10 @@ class CausalWindowDataset(Dataset):
     def sample_length(self, index: int) -> int:
         return int(self.lengths[index])
 
+    def target_bounds(self, index: int) -> tuple[int, int]:
+        """Every adjacent pair in a causal window is a supervised target."""
+        return 0, self.sample_length(index)
+
     def __getitem__(self, index: int) -> dict:
         sample = self.sequences[int(self.rows[index])]
         start = int(self.offsets[index])
@@ -98,42 +92,6 @@ def _batch_plan(batch: list[dict]) -> torch.Tensor:
     if any(sample["batch_plan"] != plan for sample in batch[1:]):
         raise ValueError("A batch must belong to one planned micro-batch")
     return torch.tensor(plan, dtype=torch.long)
-
-
-def collate_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
-    """Pad encoded histories and preserve NTP target metadata when present."""
-    max_length = max(len(sample["event_ids"]) for sample in batch)
-    result: dict[str, torch.Tensor] = {}
-    integer_fields = ("event_ids", "item_ids", "unit_ids", "value_text_ids", "type_ids")
-    float_fields = ("times", "numeric_values", "numeric_mask")
-    for field in integer_fields:
-        values = torch.zeros(len(batch), max_length, dtype=torch.long)
-        for row, sample in enumerate(batch):
-            sample_values = torch.as_tensor(sample[field], dtype=torch.long)
-            values[row, : sample_values.numel()] = sample_values
-        result[field] = values
-    for field in float_fields:
-        values = torch.zeros(len(batch), max_length, dtype=torch.float32)
-        for row, sample in enumerate(batch):
-            sample_values = torch.as_tensor(sample[field], dtype=torch.float32)
-            values[row, : sample_values.numel()] = sample_values
-        result[field] = values
-    result["seq_mask"] = result["event_ids"].ne(0)
-    if "next_event_ids" in batch[0]:
-        labels = torch.full((len(batch), max_length), -100, dtype=torch.long)
-        for row, values in enumerate(_aligned_targets(batch, "next_event_ids", torch.long)):
-            if "batch_plan" not in batch[row] or batch[row]["target_weight"]:
-                labels[row, : len(values)] = values
-        result["next_event_ids"] = labels
-        if "next_delta_times" in batch[0]:
-            intervals = torch.zeros(len(batch), max_length, dtype=torch.float32)
-            targets = _aligned_targets(batch, "next_delta_times", torch.float32)
-            for row, values in enumerate(targets):
-                intervals[row, : len(values)] = values
-            result["next_delta_times"] = intervals
-    if "batch_plan" in batch[0]:
-        result["batch_plan"] = _batch_plan(batch)
-    return result
 
 
 def collate_packed_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
@@ -171,5 +129,4 @@ def collate_packed_sequences(batch: list[dict]) -> dict[str, torch.Tensor]:
 __all__ = [
     "SEQUENCE_FIELDS",
     "collate_packed_sequences",
-    "collate_sequences",
 ]

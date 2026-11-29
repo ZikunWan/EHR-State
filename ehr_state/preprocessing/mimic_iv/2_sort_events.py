@@ -12,6 +12,7 @@ from typing import Any, Final
 from joblib import Parallel, delayed
 from tqdm.auto import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.mimic_iv.event_context import EVENT_TIME_FIELDS
 
 logger = logging.getLogger(__name__)
@@ -264,9 +265,16 @@ def sort_patient(source_dir: str, output_root: str) -> bool:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Sort merged MIMIC-IV patient events.")
-    parser.add_argument("--root-dir", required=True, help="Directory containing the patients/ intermediate output.")
+    parser.add_argument(
+        "--root-dir", help="Directory containing the patients/ intermediate output."
+    )
     parser.add_argument("--num-workers", type=int, default=8)
-    return parser.parse_args(argv)
+    parser.add_argument("--config", default=DATA_CONFIGS["mimic_iv"])
+    args = parser.parse_args(argv)
+    if args.root_dir is None:
+        paths = load_paths(args.config, "mimic_iv")
+        args.root_dir = paths["work"]
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -278,7 +286,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not os.path.isdir(patient_root):
         raise FileNotFoundError(f"Patient directory not found: {patient_root}")
 
-    subject_dirs = sorted(path for path in (os.path.join(patient_root, name) for name in os.listdir(patient_root)) if os.path.isdir(path))
+    subject_dirs = sorted(
+        path
+        for path in (os.path.join(patient_root, name) for name in os.listdir(patient_root))
+        if os.path.isdir(path)
+    )
     output_root = os.path.join(args.root_dir, "patients_sorted")
     os.makedirs(output_root, exist_ok=True)
 

@@ -10,8 +10,8 @@ from collections.abc import Sequence
 
 import pandas as pd
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.eicu.task_info import TASK_INFO
-from ehr_state.preprocessing.eicu.lab_task_labels import add_lab_task_label
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +58,12 @@ def _encode_categories(values: pd.Series, name: str) -> tuple[pd.Series, tuple[s
 
 def generate_task_labels(
     cohorts: pd.DataFrame,
-    raw_dir: str,
     tasks: Sequence[str],
     *,
     observation_hours: int,
     gap_hours: int,
     prediction_hours: int,
     long_term_prediction_hours: int,
-    chunk_size: int,
     output_dir: str,
 ) -> pd.DataFrame:
     """Create labels without adding supervision-only rows to patient Timelines."""
@@ -142,19 +140,6 @@ def generate_task_labels(
         labeled["imminent_discharge"], categories = _encode_categories(values, "imminent_discharge")
         _write_classes(categories, os.path.join(output_dir, "imminent_discharge_classes.tsv"))
 
-    for task_name in ("creatinine", "bilirubin", "platelets", "wbc"):
-        if task_name not in tasks:
-            continue
-        labeled = add_lab_task_label(
-            raw_dir,
-            labeled,
-            task_name,
-            observation_hours=observation_hours,
-            gap_hours=gap_hours,
-            prediction_hours=prediction_hours,
-            chunk_size=chunk_size,
-        )
-
     labeled = labeled.drop(
         columns=["LOS", "IN_ICU_MORTALITY", "DISCHTIME", "HOS_DISCHARGE_LOCATION"]
     )
@@ -167,20 +152,26 @@ def generate_task_labels(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU downstream-task labels.")
-    parser.add_argument("--raw-dir", required=True)
-    parser.add_argument("--cohorts-path", required=True)
-    parser.add_argument("--output-path", required=True)
+    parser.add_argument("--config", default=DATA_CONFIGS["eicu"])
+    parser.add_argument("--cohorts-path")
+    parser.add_argument("--output-path")
+    parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--tasks", type=_parse_tasks, default=default_tasks)
     parser.add_argument("--observation-hours", type=int, default=12)
     parser.add_argument("--gap-hours", type=int, default=12)
     parser.add_argument("--prediction-hours", type=int, default=24)
     parser.add_argument("--long-term-prediction-hours", type=int, default=336)
-    parser.add_argument("--chunk-size", type=int, default=500_000)
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.cohorts_path is None or args.output_path is None:
+        paths = load_paths(args.config, "eicu")
+        args.cohorts_path = args.cohorts_path or os.path.join(paths["work"], "cohorts.csv")
+        args.output_path = args.output_path or os.path.join(paths["work"], "labeled_cohorts.csv")
+    if os.path.exists(args.output_path) and not args.overwrite:
+        raise FileExistsError(args.output_path)
     hour_values = (
         args.observation_hours,
         args.gap_hours,
@@ -189,18 +180,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     if min(hour_values) < 0:
         raise ValueError("Task windows must be non-negative")
-    if args.chunk_size < 1:
-        raise ValueError("--chunk-size must be positive")
     cohorts = pd.read_csv(args.cohorts_path, low_memory=False)
     labels = generate_task_labels(
         cohorts,
-        args.raw_dir,
         args.tasks,
         observation_hours=args.observation_hours,
         gap_hours=args.gap_hours,
         prediction_hours=args.prediction_hours,
         long_term_prediction_hours=args.long_term_prediction_hours,
-        chunk_size=args.chunk_size,
         output_dir=(os.path.dirname(args.output_path) or "."),
     )
     _write_csv(labels, args.output_path)

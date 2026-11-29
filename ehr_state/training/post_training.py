@@ -7,74 +7,67 @@ import heapq
 import json
 import math
 import os
-import sys
+import time
 
 import numpy as np
 import torch
-from safetensors.torch import load_file
 from sklearn.metrics import roc_auc_score
 from torch.utils.data import DataLoader, Dataset
 from transformers import Trainer, TrainerCallback, TrainingArguments, set_seed
 
+from ehr_state.config import TRAIN_CONFIG, load_yaml, resolve_paths
 from ehr_state.datasets.mimic_iv.dataset import (
     IndexedTimelineWindows,
     ParquetSequenceStore,
     exact_history,
 )
 from ehr_state.models.ehr_encoder.config import EHREncoderConfig
-from ehr_state.models.precomputed_embedding_adapter import union_components
-from ehr_state.models.predictor import SemanticSFT
-from ehr_state.training import deepspeed_config
-from ehr_state.utils import file_signature, read_text, write_text
-from ehr_state.utils.checkpoint import (
-    load_checkpoint_weights,
-    load_model_config,
+from ehr_state.models.precomputed_embedding_adapter import (
+    FIXED_BIOLORD,
+    supervised_component_metadata,
+    union_components,
+    validate_label_projection_checkpoint,
 )
+from ehr_state.models.predictor import SemanticSFT
+from ehr_state.training.optimizers import grouped_adamw
+from ehr_state.utils.checkpoint import (
+    export_best_model,
+    load_checkpoint_weights,
+    read_checkpoint_config,
+)
+from ehr_state.utils.input_text import load_standard_embeddings
 
 
-def stratified_indices(available, labels, limit, rng):
-    if len(available) <= limit:
-        return np.asarray(available)
-    classes, counts = np.unique(labels[available], return_counts=True)
-    expected = counts * (limit / len(available))
-    quotas = np.minimum(counts, np.maximum(1, np.floor(expected).astype(int)))
-    while quotas.sum() < limit:
-        candidates = np.where(quotas < counts, expected - quotas, -np.inf)
-        quotas[int(np.argmax(candidates))] += 1
-    while quotas.sum() > limit:
-        candidates = np.where(quotas > 1, quotas - expected, -np.inf)
-        quotas[int(np.argmax(candidates))] -= 1
-    return np.sort(
-        np.concatenate(
-            [
-                rng.choice(available[labels[available] == value], int(quota), replace=False)
-                for value, quota in zip(classes, quotas, strict=True)
-            ]
-        )
-    )
-
-
-def initialize_supervised_stage(model, checkpoint):
-    """Warm-start a new objective, preserving the learned shared projection."""
-    checkpoint = os.fspath(checkpoint)
-    values = load_model_config(checkpoint)
-    for key in ("heads", "kv_heads", "position_encoding", "rope_base"):
-        if values[key] != getattr(model.config, key):
-            raise ValueError(f"Supervised initialization differs at {key}")
-    state = load_file(str(checkpoint))
-    projected = isinstance(model.state_projection, torch.nn.Linear)
-    # Task IDs and their fixed semantic vectors must retain their meaning.
-    for key in ("task_prototypes", "prototype_mask"):
-        expected = getattr(model, key).detach().cpu()
-        if not torch.equal(state[key], expected.to(state[key].dtype)):
-            raise ValueError(f"Supervised initialization changes {key}")
-    model.load_state_dict(state, strict=True)
-    return dict(
-        path=str(checkpoint),
-        signature=file_signature(checkpoint),
-        projection_restored=projected,
-        optimizer="fresh for the new supervised stage",
-    )
+def deepspeed_config(zero_stage: int, zero_options: dict | None = None) -> dict:
+    if zero_stage not in (2, 3):
+        raise ValueError("zero_stage must be 2 or 3")
+    if zero_options is None:
+        zero_options = {}
+    if not isinstance(zero_options, dict):
+        raise ValueError("zero_options must be a dictionary")
+    for key, value in zero_options.items():
+        if key == "stage":
+            raise ValueError("zero_options cannot override stage; use zero_stage")
+        if key in {"overlap_comm", "contiguous_gradients", "reduce_scatter"}:
+            if type(value) is not bool:
+                raise ValueError(f"zero_options.{key} must be a boolean")
+        elif key in {"reduce_bucket_size", "allgather_bucket_size"}:
+            if type(value) is not int or value <= 0:
+                raise ValueError(f"zero_options.{key} must be a positive integer")
+        else:
+            raise ValueError(f"Unsupported zero_options key: {key!r}")
+    return {
+        "bf16": {"enabled": True},
+        "train_micro_batch_size_per_gpu": "auto",
+        "train_batch_size": "auto",
+        "gradient_accumulation_steps": "auto",
+        "gradient_clipping": "auto",
+        "zero_optimization": {
+            "stage": zero_stage,
+            "stage3_gather_16bit_weights_on_model_save": zero_stage == 3,
+            **zero_options,
+        },
+    }
 
 
 def collate(samples):
@@ -100,14 +93,46 @@ def collate(samples):
         [torch.as_tensor(s["task_ids"], dtype=torch.long) for s in samples]
     )
     result["labels"] = torch.cat([torch.as_tensor(s["labels"], dtype=torch.long) for s in samples])
-    if "transition_pre_classes" in samples[0]:
-        before = torch.cat(
-            [torch.as_tensor(s["transition_pre_classes"], dtype=torch.long) for s in samples]
-        )
-        indices = torch.nonzero(before >= 0, as_tuple=True)[0]
-        result["transition_rows"] = indices
-        result["transition_pre_classes"] = before[indices]
     return result
+
+
+def prediction_microbatches(inputs: dict, token_budget: int):
+    """Bound inference activations while retaining Trainer's history order and tail trimming."""
+    offsets = inputs["cu_seqlens"].tolist()
+    lengths = [right - left for left, right in zip(offsets[:-1], offsets[1:], strict=True)]
+    if token_budget < 1 or not lengths or max(lengths) > token_budget:
+        raise ValueError("Validation history exceeds the inference event budget")
+    if offsets[-1] <= token_budget:
+        yield inputs
+        return
+    start = 0
+    while start < len(lengths):
+        stop = start + 1
+        while stop < len(lengths) and offsets[stop + 1] - offsets[start] <= token_budget:
+            stop += 1
+        left, right = offsets[start], offsets[stop]
+        part = {
+            key: inputs[key][:, left:right]
+            for key in (
+                "event_ids",
+                "item_ids",
+                "unit_ids",
+                "value_text_ids",
+                "type_ids",
+                "times",
+                "numeric_values",
+                "numeric_mask",
+                "seq_mask",
+            )
+        }
+        part["cu_seqlens"] = inputs["cu_seqlens"][start : stop + 1] - left
+        part["packed_max_seqlen"] = inputs["packed_max_seqlen"].new_tensor(max(lengths[start:stop]))
+        selected = (inputs["sample_ids"] >= start) & (inputs["sample_ids"] < stop)
+        part["sample_ids"] = inputs["sample_ids"][selected] - start
+        for key in ("task_ids", "labels"):
+            part[key] = inputs[key][selected]
+        yield part
+        start = stop
 
 
 def batches(
@@ -160,47 +185,60 @@ def batches(
 
 class Histories(Dataset):
     def __init__(
-        self, root, cache, native_mapping, max_events, validation=None, transition_classes=None
-    ):
+        self, paths: dict[str, str], native_mapping: np.ndarray, max_events: int, *, validation=None
+    ) -> None:
         self.max_events, self.mapping, self.validation = max_events, native_mapping, validation
-        base = os.path.join(root, "input/cache/timeline_mimic_iv_eicu/v5_diagnoses")
-        source = ParquetSequenceStore(
-            os.path.join(base, "ntp_adapter_patient_mimic_hospital_eicu"), split=None
-        )
+        source = ParquetSequenceStore(paths["sequence_cache"], split=None)
         self.full = source if validation is not None else None
-        self.native = ParquetSequenceStore(
-            os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days"), split=None
-        )
+        self.native = ParquetSequenceStore(paths["native_sequence_cache"], split=None)
+        self.source_cache_identity = {
+            "joint": source.cache_identity,
+            "native": self.native.cache_identity,
+        }
         self.indexed = None
         self.native_indexed = None
+        self.native_records = None
         if validation is None:
             self.indexed = IndexedTimelineWindows(
-                os.path.join(base, "vr_indexed_patient_mimic_hospital_eicu"),
+                paths["indexed_sequence_cache"],
                 source_directory=source.directory,
                 expected_identity=source.cache_identity,
             )
             self.to_train = np.full(len(source), -1, dtype=np.int32)
             mask = source.index.split.eq("train").to_numpy()
             self.to_train[mask] = np.arange(mask.sum())
-            native_index_path = os.path.join(root, "input/cache/posttraining/native_indexed_200k")
-            if os.path.exists(os.path.join(native_index_path, "verified.json")):
-                self.native_indexed = IndexedTimelineWindows(
-                    native_index_path,
-                    source_directory=self.native.directory,
-                    expected_identity=self.native.cache_identity,
-                )
-            self.inputs = dict(np.load(os.path.join(cache, "inputs.npz")))
-            self.labels = dict(np.load(os.path.join(cache, "labels.npz")))
-            self.transition_classes = None
-            if transition_classes is not None:
-                self.transition_classes = np.load(
-                    transition_classes, mmap_mode="r", allow_pickle=False
-                )
-                if (
-                    self.transition_classes.shape != self.labels["label"].shape
-                    or self.transition_classes.dtype != np.int8
+            if not np.array_equal(
+                np.diff(self.indexed.offsets), source.index.loc[mask, "row_count"]
+            ):
+                raise ValueError("Joint window order differs from the training adapter")
+            cache = paths["sampled_cache"]
+            with np.load(os.path.join(cache, "inputs.npz"), allow_pickle=False) as inputs:
+                self.inputs = dict(inputs)
+            with np.load(os.path.join(cache, "labels.npz"), allow_pickle=False) as labels:
+                self.labels = dict(labels)
+            if "native_record_count" in self.inputs:
+                with open(os.path.join(cache, "complete.json"), encoding="utf-8") as handle:
+                    complete = json.load(handle)
+                if complete["source_cache_identity"] != self.source_cache_identity:
+                    raise ValueError("Post-training histories refer to different sequence adapters")
+                native_path = os.path.join(cache, "native_records.pt")
+                self.native_records = torch.load(
+                    native_path, map_location="cpu", weights_only=False
+                )["rows"]
+                count = int(self.inputs["native_record_count"])
+                source_ids = self.inputs["sequence_source"]
+                if len(self.native_records) != count or not (
+                    np.all(source_ids[:count] == 1) and np.all(source_ids[count:] == 0)
                 ):
-                    raise ValueError("Transition classes must align with the supervised labels")
+                    raise ValueError("Native history masks do not align with post-training inputs")
+            else:
+                native_index_path = paths["native_indexed_cache"]
+                if os.path.exists(os.path.join(native_index_path, "verified.json")):
+                    self.native_indexed = IndexedTimelineWindows(
+                        native_index_path,
+                        source_directory=self.native.directory,
+                        expected_identity=self.native.cache_identity,
+                    )
 
     def __len__(self):
         return len(self.validation) if self.validation is not None else len(self.inputs["cutoff"])
@@ -225,7 +263,12 @@ class Histories(Dataset):
                 sequence = int(self.to_train[sequence])
                 if sequence < 0:
                     raise ValueError("Training history belongs to a held-out patient")
-            if backend is None:
+            if source_id and self.native_records is not None:
+                # New native rows carry the exact source mask, including ED admissions exclusions.
+                sample = exact_history(
+                    self.native[sequence], self.native_records[index], self.max_events
+                )
+            elif backend is None:
                 original = self.native[sequence]
                 if cutoff > len(original["event_ids"]):
                     raise ValueError("Native prefix exceeds patient history")
@@ -244,16 +287,15 @@ class Histories(Dataset):
                 }
             else:
                 sample = backend.get_window(sequence, max(0, cutoff - self.max_events), cutoff)
+            if not source_id:
+                keep = np.asarray(sample["times"]) >= 0
+                sample = {key: value[keep] for key, value in sample.items()}
             start = int(self.inputs["label_start"][index])
             count = int(self.inputs["label_count"][index])
             task_ids, labels = (
                 self.labels["task_id"][start : start + count],
                 self.labels["label"][start : start + count],
             )
-            if self.transition_classes is not None:
-                sample["transition_pre_classes"] = self.transition_classes[
-                    start : start + count
-                ].copy()
         if source_id:
             for key in ["item_ids", "unit_ids", "value_text_ids"]:
                 sample[key] = self.mapping[np.asarray(sample[key], dtype=np.int64)]
@@ -262,16 +304,34 @@ class Histories(Dataset):
 
 
 class ValidateFinalStep(TrainerCallback):
+    def __init__(self, max_hours: float = float("inf")) -> None:
+        self.max_hours = max_hours
+        self.started = 0.0
+
+    def on_train_begin(self, args, state, control, **kwargs):
+        self.started = time.monotonic()
+
     def on_step_end(self, args, state, control, **kwargs):
-        if state.global_step == state.max_steps:
+        deadline = time.monotonic() - self.started >= self.max_hours * 3600
+        if state.global_step == state.max_steps or deadline:
             control.should_evaluate = True
             control.should_save = True
+        if deadline:
+            control.should_training_stop = True
 
 
 class PostTrainingTrainer(Trainer):
-    def __init__(self, *, batch_plan: list[list[int]], specs: list[dict], **kwargs) -> None:
+    def __init__(
+        self,
+        *,
+        batch_plan: list[list[int]],
+        specs: list[dict],
+        optimizer_config: dict | None = None,
+        **kwargs,
+    ) -> None:
         super().__init__(**kwargs)
         self.batch_plan = batch_plan
+        self.optimizer_config = optimizer_config
         self.specs = specs
         self.compute_metrics = self.validation_metrics
 
@@ -286,15 +346,9 @@ class PostTrainingTrainer(Trainer):
 
     def create_optimizer(self):
         if self.optimizer is None:
-            encoder, projection = [], []
-            for name, parameter in self.model.named_parameters():
-                if parameter.requires_grad:
-                    group = projection if name.startswith("state_projection.") else encoder
-                    group.append(parameter)
-            groups = [{"params": encoder, "lr": self.args.learning_rate}]
-            if projection:
-                groups.append({"params": projection, "lr": 10 * self.args.learning_rate})
-            self.optimizer = torch.optim.AdamW(groups, weight_decay=self.args.weight_decay)
+            if self.optimizer_config is None:
+                raise ValueError("Post-training requires explicit optimizer_groups")
+            self.optimizer, self.optimizer_report = grouped_adamw(self.model, self.optimizer_config)
         return self.optimizer
 
     def create_scheduler(self, num_training_steps, optimizer=None):
@@ -323,7 +377,16 @@ class PostTrainingTrainer(Trainer):
     def prediction_step(self, model, inputs, prediction_loss_only, ignore_keys=None):
         inputs = self._prepare_inputs(inputs)
         with torch.no_grad(), self.compute_loss_context_manager():
-            logits = model(inputs)["logits"].float()
+            budget = (self.optimizer_config or {}).get("eval_tokens_per_gpu")
+            if budget is None:
+                logits = model(inputs)["logits"].float()
+            else:
+                logits = torch.cat(
+                    [
+                        model(part)["logits"].float()
+                        for part in prediction_microbatches(inputs, int(budget))
+                    ]
+                )
         # One row per history lets Trainer trim any duplicate distributed tail histories.
         rows = inputs["sample_ids"]
         histories = inputs["cu_seqlens"].numel() - 1
@@ -364,52 +427,56 @@ class PostTrainingTrainer(Trainer):
         return metrics
 
 
-def train(cli) -> None:
-    config = json.loads(read_text(cli.config))
-    root = config["root"]
-    cache = config["sampled_cache"]
-    output = config["output"]
-    max_events = config["max_events"]
-    zero_stage = config["zero_stage"] if "zero_stage" in config else 2
-    args = TrainingArguments(
-        output_dir=output,
-        per_device_train_batch_size=1,
-        per_device_eval_batch_size=2,
-        num_train_epochs=1,
-        max_steps=cli.max_steps or -1,
-        learning_rate=1e-5,
-        weight_decay=0.01,
-        max_grad_norm=1.0,
-        seed=config["seed"],
-        bf16=True,
-        deepspeed=deepspeed_config(zero_stage),
-        remove_unused_columns=False,
-        dataloader_num_workers=config["workers"],
-        logging_steps=10,
-        eval_strategy="steps",
-        save_strategy="steps",
-        eval_steps=500,
-        save_steps=500,
-        save_total_limit=2,
-        metric_for_best_model="mean_auroc",
-        greater_is_better=True,
-        run_name=config["run_name"] if "run_name" in config else None,
-        report_to=config["report_to"],
-    )
-    set_seed(args.seed)
-    state = load_checkpoint_weights(config["pretrained_checkpoint"])
-    source = torch.load(
-        os.path.join(
-            root,
-            "input/cache/timeline_mimic_iv_eicu/v5_diagnoses/ntp_adapter_patient_mimic_hospital_eicu/adapter.pt",
-        ),
-        map_location="cpu",
-        weights_only=False,
-    )
-    native = torch.load(
-        os.path.join(root, "input/cache/ehr_bench/patient/adapter_age_days/adapter.pt"),
-        map_location="cpu",
-        weights_only=False,
+def validate_posttraining_recipe(config: dict, previous: dict | None = None) -> None:
+    """Validate event limits and forbid changing the recipe during optimizer resume."""
+    for key in ("activation_checkpointing", "freeze_shared_projection"):
+        if type(config.get(key, False)) is not bool:
+            raise ValueError(f"{key} must be true or false")
+    for key in ("max_events", "tokens_per_gpu"):
+        if type(config[key]) is not int or config[key] <= 0:
+            raise ValueError(f"{key} must be a positive integer")
+    if config["max_events"] > config["tokens_per_gpu"]:
+        raise ValueError("A history cannot exceed the per-GPU event budget")
+    if previous is not None:
+        for key in ("max_events", "tokens_per_gpu", "freeze_shared_projection"):
+            default = False if key == "freeze_shared_projection" else None
+            if previous.get(key, default) != config.get(key, default):
+                raise ValueError(f"Supervised resume changes {key}; start a new run")
+
+
+def build_supervised_model(config: dict) -> tuple[SemanticSFT, np.ndarray, list[dict], dict]:
+    """Load the recorded encoder and append source-domain component embeddings."""
+    cache, max_events = config["sampled_cache"], config["max_events"]
+    checkpoint = config["pretrained_checkpoint"]
+    recorded = read_checkpoint_config(os.path.dirname(checkpoint))
+    if recorded.get("data", {}).get("input_text_mode") != "standard_code":
+        raise ValueError("Post-training text mode differs from the pretrained checkpoint")
+    values = recorded["model"]
+    with open(config["model_config"], encoding="utf-8") as handle:
+        expected = json.load(handle)
+    for key in (
+        "dim",
+        "depth",
+        "heads",
+        "kv_heads",
+        "mlp_dim",
+        "text_dim",
+        "position_encoding",
+        "rope_base",
+    ):
+        if values[key] != expected[key]:
+            raise ValueError(f"Pretrained architecture differs from the project model at {key}")
+    state = load_checkpoint_weights(checkpoint)
+    validate_label_projection_checkpoint(values, state)
+    if values.get("label_projection") != FIXED_BIOLORD:
+        raise ValueError("Fixed BioLORD post-training requires a matching pretrained readout")
+
+    source_adapter = os.path.join(config["sequence_cache"], "adapter.pt")
+    native_adapter = os.path.join(config["native_sequence_cache"], "adapter.pt")
+    source = torch.load(source_adapter, map_location="cpu", weights_only=False)
+    native = torch.load(native_adapter, map_location="cpu", weights_only=False)
+    native["embedding_matrix"] = load_standard_embeddings(
+        config["standard_code_embeddings"], native_adapter, native["metadata"]
     )
     mapping, matrix, _ = union_components(
         source["metadata"],
@@ -417,7 +484,15 @@ def train(cli) -> None:
         native["embedding_matrix"],
         state["component_embedding.weight"],
     )
-    specs = json.loads(read_text(os.path.join(cache, "task_specs.json")))
+    component_metadata = supervised_component_metadata(
+        source["metadata"], native["metadata"], len(matrix)
+    )
+    component_metadata = {
+        key: component_metadata[key]
+        for key in ("component_vocab", "component_vocab_size", "numeric_feature_keys")
+    }
+    with open(os.path.join(cache, "task_specs.json"), encoding="utf-8") as handle:
+        specs = json.load(handle)
     semantic = torch.load(
         os.path.join(cache, "semantic_embeddings.pt"),
         map_location="cpu",
@@ -430,33 +505,80 @@ def train(cli) -> None:
     for i, spec in enumerate(specs):
         for j, key in enumerate(spec["prototype_keys"]):
             proto[i, j], mask[i, j] = semantic[key], True
-    values = load_model_config(config["pretrained_checkpoint"])
     values.update(
         text_dim=text_dim,
         numeric_feature_keys=source["metadata"]["numeric_feature_keys"],
         max_sequence_length=max_events,
+        ffn_alignment=expected["ffn_alignment"],
     )
     model = SemanticSFT(
         EHREncoderConfig(**values),
         matrix,
         proto,
         mask,
-        use_state_projection=config["use_state_projection"],
+        label_projection=values["label_projection"],
     )
     loaded = {
         key: value for key, value in model.state_dict().items() if not key.startswith("encoder.")
     }
     loaded.update((key, value) for key, value in state.items() if key.startswith("encoder."))
+    loaded["patient_readout.weight"] = state["patient_readout.weight"]
     model.load_state_dict(loaded, strict=True)
-    if "initial_supervised_checkpoint" in config:
-        initialize_supervised_stage(model, config["initial_supervised_checkpoint"])
-    model.encoder.activation_checkpointing = config["activation_checkpointing"]
+    model.encoder.embedding.value_text_proj.requires_grad_(
+        not config.get("freeze_shared_projection", False)
+    )
+    model.encoder.activation_checkpointing = config.get("activation_checkpointing", False)
     del state, source, native, matrix, loaded
+    return model, mapping, specs, component_metadata
 
-    transition_classes = config["transition_classes"] if "transition_classes" in config else None
-    if transition_classes is not None:
-        model.transition_weights = tuple(config["transition_weights"])
-    histories = Histories(root, cache, mapping, max_events, transition_classes=transition_classes)
+
+def train(cli) -> None:
+    stage = load_yaml(cli.config)["post_training"]
+    config = stage["settings"] | resolve_paths(cli.config, stage["paths"])
+    if config["zero_stage"] != 2:
+        raise ValueError("This post-training recipe uses ZeRO-2")
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", config["cuda_allocator"])
+    previous = read_checkpoint_config(cli.resume) if cli.resume else None
+    if previous is not None and previous.get("transition_supervision") is not None:
+        raise ValueError("Resume requires a checkpoint trained with the same loss")
+    output = config["output"]
+    if not cli.resume and os.path.isdir(output) and os.listdir(output):
+        raise FileExistsError(f"Use --resume or a new output directory: {output}")
+    validate_posttraining_recipe(config, previous)
+    max_events = config["max_events"]
+    zero_stage = config["zero_stage"]
+    args = TrainingArguments(
+        output_dir=output,
+        per_device_train_batch_size=1,
+        per_device_eval_batch_size=config.get("eval_batch_size", 1),
+        num_train_epochs=1,
+        max_steps=cli.max_steps or -1,
+        # Trainer requires a scalar, but grouped_adamw owns every actual LR.
+        learning_rate=config["optimizer_groups"]["encoder_hidden"]["lr"],
+        gradient_accumulation_steps=1,
+        weight_decay=0.01,
+        max_grad_norm=1.0,
+        seed=config["seed"],
+        bf16=True,
+        deepspeed=deepspeed_config(zero_stage, config.get("zero_options")),
+        remove_unused_columns=False,
+        dataloader_num_workers=config["workers"],
+        logging_steps=10,
+        eval_strategy="steps",
+        save_strategy="steps",
+        save_safetensors=True,
+        eval_steps=config.get("eval_every_updates", 500),
+        save_steps=config.get("eval_every_updates", 500),
+        save_total_limit=2,
+        metric_for_best_model="mean_auroc",
+        greater_is_better=True,
+        run_name=config["run_name"] if "run_name" in config else None,
+        report_to=config["report_to"],
+    )
+    set_seed(args.seed)
+    model, mapping, specs, component_metadata = build_supervised_model(config)
+
+    histories = Histories(config, mapping, max_events)
     lengths = np.minimum(histories.inputs["cutoff"], max_events)
     plan = batches(
         lengths,
@@ -468,17 +590,23 @@ def train(cli) -> None:
     payload = torch.load(config["validation_cache"], map_location="cpu", weights_only=False)
     if payload["task_specs"] != specs:
         raise ValueError("Validation task identity differs from training")
-    validation = Histories(root, cache, mapping, max_events, validation=payload["rows"])
+    if (
+        payload.get("source_cache_identity", histories.source_cache_identity)
+        != histories.source_cache_identity
+    ):
+        raise ValueError("Post-training validation refers to different sequence adapters")
+    validation = Histories(config, mapping, max_events, validation=payload["rows"])
 
     trainer = PostTrainingTrainer(
         model=model,
         args=args,
         batch_plan=plan,
         specs=specs,
+        optimizer_config=config,
         data_collator=collate,
         train_dataset=histories,
         eval_dataset=validation,
-        callbacks=[ValidateFinalStep()],
+        callbacks=[ValidateFinalStep(config.get("max_hours", float("inf")))],
     )
     run_config = {
         key: value
@@ -486,48 +614,106 @@ def train(cli) -> None:
         if key not in {"backend", "precision", "deepspeed"}
     }
     run_config["zero_stage"] = zero_stage
-    if args.should_save:
-        write_text(
-            os.path.join(output, "config.json"),
-            json.dumps({**model.config.to_dict(), "run": run_config}, indent=2),
-        )
-    trainer.train(resume_from_checkpoint=cli.resume)
-    model_config = model.config.to_dict()
+    run_config["input_text_mode"] = "standard_code"
     model.config.run = run_config
-    trainer.save_model()
+    if previous is not None:
+        validate_label_projection_checkpoint(previous["model"])
+        for key in (
+            "dim",
+            "depth",
+            "heads",
+            "kv_heads",
+            "text_dim",
+            "position_encoding",
+            "rope_base",
+            "label_projection",
+        ):
+            if previous["model"][key] != getattr(model.config, key):
+                raise ValueError(f"Supervised resume changes model {key}")
+        if previous.get("input_text_mode") != run_config["input_text_mode"]:
+            raise ValueError("Supervised resume requires standard-code input embeddings")
+    if args.should_save:
+        with open(os.path.join(output, "config.json"), "w", encoding="utf-8") as handle:
+            json.dump({**model.config.to_dict(), "run": run_config}, handle, indent=2)
+    if args.process_index == 0:
+        full_epoch_steps = len(plan) // args.world_size
+        global_histories = [
+            sum(len(batch) for batch in plan[start : start + args.world_size])
+            for start in range(0, len(plan), args.world_size)
+        ]
+        schedule_steps = args.max_steps if args.max_steps > 0 else full_epoch_steps
+        manifest = dict(
+            full_epoch_steps=full_epoch_steps,
+            lr_schedule_total_steps=schedule_steps,
+            world_size=args.world_size,
+            nominal_per_device_train_batch_size=args.per_device_train_batch_size,
+            gradient_accumulation_steps=args.gradient_accumulation_steps,
+            tokens_per_gpu=config["tokens_per_gpu"],
+            max_events_per_history=max_events,
+            samples_per_gpu_cap=config["samples_per_gpu"],
+            batch_statistics_scope="entire planned epoch",
+            global_batch_histories_min=min(global_histories),
+            global_batch_histories_max=max(global_histories),
+            global_batch_histories_mean=sum(global_histories) / full_epoch_steps,
+            histories=len(histories),
+            labels=len(histories.labels["label"]),
+            ffn_alignment=model.config.ffn_alignment,
+            zero_stage=zero_stage,
+            zero_options=config.get("zero_options", {}),
+            cuda_allocator=os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "default"),
+            eval_batch_size=args.per_device_eval_batch_size,
+            eval_tokens_per_gpu=config.get("eval_tokens_per_gpu"),
+            eval_every_updates=config.get("eval_every_updates", 500),
+            lr_warmup_fraction=0.02,
+            lr_warmup_steps=math.ceil(schedule_steps * 0.02),
+            lr_warmup_denominator=max(1, schedule_steps * 0.02),
+            runtime_code_root=os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..")),
+        )
+        with open(os.path.join(output, "run_manifest.json"), "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=2)
+    result = trainer.train(resume_from_checkpoint=cli.resume)
     if args.should_save:
         best = trainer.state.best_model_checkpoint
+        if best is None:
+            raise RuntimeError("Post-training produced no validation-selected checkpoint")
         step = trainer.state.best_global_step
         validation_metrics = next(
             row
             for row in trainer.state.log_history
             if "eval_mean_auroc" in row and row["step"] == step
         )
-        # The legacy PT export needs separate storages for tensors mapped from safetensors.
-        best_weights = {key: value.clone() for key, value in load_checkpoint_weights(best).items()}
-        torch.save(
-            dict(
-                model=best_weights,
-                model_config=model_config,
-                step=step,
-                validation=validation_metrics,
-            ),
-            os.path.join(output, "checkpoint_best.pt"),
-        )
+        export_best_model(best, config["model_export"], component_metadata)
+        with open(os.path.join(output, "summary.json"), "w", encoding="utf-8") as handle:
+            json.dump(
+                dict(
+                    completed=trainer.state.global_step >= trainer.state.max_steps,
+                    step=trainer.state.global_step,
+                    total_steps=trainer.state.max_steps,
+                    histories=len(histories),
+                    global_batch_histories_min=min(
+                        sum(len(batch) for batch in plan[start : start + args.world_size])
+                        for start in range(0, len(plan), args.world_size)
+                    ),
+                    global_batch_histories_max=max(
+                        sum(len(batch) for batch in plan[start : start + args.world_size])
+                        for start in range(0, len(plan), args.world_size)
+                    ),
+                    metrics=result.metrics,
+                    best_step=step,
+                    best_validation=validation_metrics,
+                ),
+                handle,
+                indent=2,
+            )
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-
-    if args[:1] == ["train"]:
-        args = args[1:]
-
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True)
+    parser.add_argument("--config", default=TRAIN_CONFIG, help="Training YAML")
     parser.add_argument("--max-steps", type=int, default=0)
     parser.add_argument("--resume")
     parser.add_argument("--local-rank", "--local_rank", type=int, default=0)
-    train(parser.parse_args(args))
+    train(parser.parse_args(argv))
     return 0
 
 

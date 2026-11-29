@@ -6,6 +6,7 @@ import logging
 import math
 import os
 from collections.abc import Sequence
+from contextlib import suppress
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from importlib import import_module
@@ -15,8 +16,8 @@ import pandas as pd
 from joblib import Parallel, delayed
 from tqdm.auto import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.mimic_iv.event_context import EVENT_TIME_FIELDS
-from ehr_state.utils import glob_paths, unlink_if_exists
 
 logger = logging.getLogger(__name__)
 _sort_events = import_module("ehr_state.preprocessing.mimic_iv.2_sort_events")
@@ -157,12 +158,13 @@ def write_parquet(blocks: list[TimelineBlock], path: str) -> None:
     )
 
     os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
-    temporary_path = (os.path.splitext(path)[0] + ".tmp.parquet")
+    temporary_path = os.path.splitext(path)[0] + ".tmp.parquet"
     try:
         frame.to_parquet(temporary_path, index=False)
         os.replace(temporary_path, path)
     finally:
-        unlink_if_exists(temporary_path)
+        with suppress(FileNotFoundError):
+            os.unlink(temporary_path)
 
 
 def combine_patient(input_path: str, output_root: str) -> str:
@@ -171,7 +173,9 @@ def combine_patient(input_path: str, output_root: str) -> str:
     if not events:
         raise ValueError(f"Sorted patient Timeline is empty: {input_path}")
 
-    output_path = os.path.join(output_root, f"{os.path.basename(os.path.dirname(input_path) or ".")}.parquet")
+    output_path = os.path.join(
+        output_root, f"{os.path.basename(os.path.dirname(input_path) or '.')}.parquet"
+    )
     write_parquet(combine_events(events), output_path)
     return output_path
 
@@ -180,13 +184,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Combine sorted MIMIC-IV events into patient Timeline blocks."
     )
-    parser.add_argument("--root-dir", required=True, help="Directory containing the patients_sorted/ intermediate output.")
+    parser.add_argument(
+        "--root-dir", help="Directory containing the patients_sorted/ intermediate output."
+    )
     parser.add_argument("--num-workers", type=int, default=8)
+    parser.add_argument("--config", default=DATA_CONFIGS["mimic_iv"])
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.root_dir is None:
+        paths = load_paths(args.config, "mimic_iv")
+        output_root = paths["timeline"]
+        args.root_dir = paths["work"]
+    else:
+        output_root = os.path.join(args.root_dir, "patients_ehr")
     if args.num_workers < 1:
         raise ValueError("--num-workers must be at least 1")
 
@@ -194,11 +207,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not os.path.isdir(input_root):
         raise FileNotFoundError(f"Sorted patient directory not found: {input_root}")
 
-    input_paths = sorted(glob_paths(input_root, "*/combined.jsonl"))
+    candidates = (
+        os.path.join(input_root, subject, "combined.jsonl") for subject in os.listdir(input_root)
+    )
+    input_paths = sorted(path for path in candidates if os.path.lexists(path))
     if not input_paths:
         raise FileNotFoundError(f"No patient combined.jsonl files found in {input_root}")
 
-    output_root = os.path.join(args.root_dir, "patients_ehr")
     os.makedirs(output_root, exist_ok=True)
     Parallel(n_jobs=args.num_workers)(
         delayed(combine_patient)(input_path, output_root)

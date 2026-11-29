@@ -1,0 +1,19 @@
+# MIMIC-IV and MIMIC-IV-ED inputs, fixed patient splits and clinical samples.
+mimic_iv:
+  raw: ../input/origin/{MIMIC_IV_RAW_DIR}  # MIMIC-IV v3.1 hosp/ and icu/. MIMIC-IV-ED v2.2 ed/.
+  timeline: ../input/cache/training/mimic_iv/timeline
+  work: ../input/cache/training/mimic_iv/.work
+  splits: ../input/metadata/splits/mimic_iv
+  tasks: ../input/metadata/tasks/mimic_iv
+  ntp_adapter: ../input/cache/training/joint/adapter
+  downstream: ../input/cache/training/mimic_iv/clinical
+  catalog_csv: ../input/metadata/mimic_iv/item_catalog.csv
+  text_embeddings: ../input/cache/training/mimic_iv/text_embeddings.pt
+
+# The formal evaluation caches live directly in laboratory/medication and
+# laboratory/observation. The builder writes candidates and shared files to .work.
+laboratory:
+  measurement_targets: ../input/metadata/mimic_iv/measurement_targets.json
+  medication_scope: ../input/metadata/mimic_iv/medication_scope.json
+  task_specs: ../input/metadata/mimic_iv/task_specs.json
+  output: ../input/cache/training/mimic_iv/.work/laboratory

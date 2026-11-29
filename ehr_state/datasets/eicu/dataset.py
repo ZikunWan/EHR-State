@@ -14,6 +14,7 @@ import pandas as pd
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.eicu.task_info import get_task_info
 from ehr_state.datasets.mimic_iv.dataset import EncodedTaskDataset, ParquetSequenceStore
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
@@ -66,7 +67,9 @@ def read_eicu_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
     sample, offsets = store.read_contiguous(row)
     if store.metadata.get("time_origin") == "per_dataset_demographic_age":
         if store.age_days_by_stay is None:
-            anchors = pd.read_csv(os.path.join(store.directory, "age_anchors.csv"), dtype={"stay_id": str})
+            anchors = pd.read_csv(
+                os.path.join(store.directory, "age_anchors.csv"), dtype={"stay_id": str}
+            )
             store.age_days_by_stay = dict(zip(anchors["stay_id"], anchors["age_days"], strict=True))
         age_days = store.age_days_by_stay[row["stay_id"]]
         sample["time_origin_days"] = age_days + offsets[0] / 1440.0
@@ -75,43 +78,51 @@ def read_eicu_sequence(store: ParquetSequenceStore, row: pd.Series) -> dict:
     return sample
 
 
-def legacy_eicu_stay_positions(
-    root: str, index: pd.DataFrame, segments: pd.DataFrame, *, split: str
-) -> tuple[np.ndarray, np.ndarray]:
-    """Map legacy ICU stay row positions to hospital sequence indices and age offsets."""
-    split_rows = index.loc[index["split"] == split]
-    parents = dict(zip(split_rows["sequence_id"], split_rows.index, strict=True))
-    stays = {
-        row.source_sequence_id.rsplit(":", 1)[-1]: (parents[row.sequence_id], float(row.base_days))
+def hospital_stay_positions(
+    index: pd.DataFrame,
+    segments: pd.DataFrame,
+    *,
+    split: str,
+) -> dict[str, tuple[int, float, int]]:
+    """Map an ICU stay to its joint sequence row, start age and event count."""
+    rows = index.loc[index["split"].eq(split) & index["dataset"].eq("eicu")]
+    parents = dict(zip(rows["sequence_id"], rows.index, strict=True))
+    return {
+        row.source_sequence_id.rsplit(":", 1)[-1]: (
+            int(parents[row.sequence_id]),
+            float(row.base_days),
+            int(row.row_count),
+        )
         for row in segments.itertuples(index=False)
         if row.source_sequence_id.startswith("eicu:stay:") and row.sequence_id in parents
     }
-    base = os.path.join(root, "input/cache/timeline_mimic_iv_eicu")
-    legacy = os.path.join(base, "v5_diagnoses/legacy_eicu/sequence_index.csv")
-    if not os.path.exists(legacy):
-        legacy = os.path.join(base, "v2/ntp_adapter_age_days/sequence_index.csv")
-    old_stays = pd.read_csv(legacy, usecols=["stay_id"], dtype=str, keep_default_na=False)
-    positions = [stays.get(stay, (-1, np.nan)) for stay in old_stays["stay_id"]]
-    return (
-        np.asarray([position for position, _ in positions], dtype=np.int64),
-        np.asarray([age for _, age in positions], dtype=np.float64),
-    )
 
 
 class EICUDataset(Dataset):
     @staticmethod
     def from_cache(
-        cache: Mapping | str | os.PathLike[str],
+        cache: Mapping | str | os.PathLike[str] | None = None,
         *,
         split: str,
         sequences: Sequence | str | os.PathLike[str] | None = None,
         max_events: int | None = None,
         component_mapping: np.ndarray | None = None,
+        paths: str = DATA_CONFIGS["eicu"],
     ) -> EncodedTaskDataset:
-        """Open encoded eICU task samples using the hospital history reader."""
+        """Open encoded eICU samples using the configured joint hospital history."""
+        if cache is None or (sequences is None and isinstance(cache, (str, os.PathLike))):
+            configured = load_paths(paths, "eicu")
+            if cache is None:
+                cache = os.path.join(configured["downstream"], "task_samples.pt")
+            if sequences is None:
+                sequences = configured["ntp_adapter"]
         return EncodedTaskDataset(
-            cache, split=split, sequences=sequences, max_events=max_events,
-            component_mapping=component_mapping, sequence_reader=read_eicu_sequence,
+            cache,
+            split=split,
+            sequences=sequences,
+            max_events=max_events,
+            component_mapping=component_mapping,
+            sequence_reader=read_eicu_sequence,
         )
 
     def __init__(
@@ -131,8 +142,9 @@ class EICUDataset(Dataset):
     ):
         self.random = random.Random(42)
         self.root_dir = root_dir
-        self.processed_dir = processed_dir
-        self.patient_dir = os.path.join(self.processed_dir, "patients")
+        self.processed_dir = processed_dir or load_paths(DATA_CONFIGS["eicu"], "eicu")["timeline"]
+        patients = os.path.join(self.processed_dir, "patients")
+        self.patient_dir = patients if os.path.isdir(patients) else self.processed_dir
         self.sample_info_path = sample_info_path
         self.lazy_mode = lazy_mode
         self.obs_size = int(obs_size)
@@ -144,7 +156,8 @@ class EICUDataset(Dataset):
         self.local_rank = int(os.environ.get("LOCAL_RANK", "-1"))
         self.table_length_cache_dir = os.path.join(self.processed_dir, "cache", "table_length")
         self.measurement_cache_dir = os.path.join(self.processed_dir, "cache", "measurement_table")
-        os.makedirs(self.table_length_cache_dir, exist_ok=True)
+        if self.use_table_length_cache:
+            os.makedirs(self.table_length_cache_dir, exist_ok=True)
         sample_info_name = (
             os.path.basename(self.sample_info_path)
             if self.sample_info_path
@@ -165,7 +178,8 @@ class EICUDataset(Dataset):
                 raise ValueError(f"Unsupported eICU task {task_name!r}")
             supported_tasks = {task_name}
         self.sample_info = [
-            sample for sample in self.sample_info
+            sample
+            for sample in self.sample_info
             if sample.get("task_name", sample.get("task")) in supported_tasks
         ]
 
@@ -388,6 +402,8 @@ class EICUDataset(Dataset):
         return output_sample
 
     def _cached_measurement_table(self, sample):
+        if not self.use_table_length_cache:
+            return self.structed_EHR_input_process(sample)
         cache_key = stable_cache_key(
             _MEASUREMENT_CACHE_VERSION,
             sample.get("icustay_id"),

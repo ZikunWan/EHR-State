@@ -6,21 +6,26 @@ import os
 import pickle
 from collections import OrderedDict
 from concurrent.futures import ProcessPoolExecutor
+from importlib import import_module
 
 import numpy as np
 import pandas as pd
 import torch
 from tqdm import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.ehrshot.dataset import (
     AGGREGATED_MAPPING,
     EHRSHOTDataset,
     code_description,
     load_code_descriptions,
+    read_task_samples,
 )
 from ehr_state.datasets.ehrshot.task_info import get_task_info
-from ehr_state.models.objectives import TASK_CLASSIFICATION
-from ehr_state.preprocessing.embed_semantics import encode_texts, normalize_text
+
+encode_texts = import_module("ehr_state.preprocessing.eicu.5_generate_text_embeddings").encode_texts
+TASK_CLASSIFICATION = 0
+SPLITS = ("train", "validation", "test")
 
 _DATASET = None
 _COMPONENT_VOCAB = None
@@ -40,6 +45,10 @@ def _init_worker(patient_dir: str, code_mapping_path: str, component_vocab: dict
     _TYPE_VOCAB = type_vocab
 
 
+def normalize_text(value) -> str:
+    return "" if value is None or pd.isna(value) else " ".join(str(value).split())
+
+
 def _component_id(value) -> int:
     text = normalize_text(value)
     return 0 if not text else int(_COMPONENT_VOCAB.get(text, 1))
@@ -53,7 +62,9 @@ def _encode_patient(patient_id: str) -> tuple[dict, int]:
         "period_begin": int(clinical[0]),
         "period_end": int(frame.index[-1]),
     }
-    table = _DATASET.structed_EHR_input_process(sample, include_code=True).dropna(subset=["Time"])
+    table = _DATASET.structed_EHR_input_process(
+        sample, include_code=True, include_source_index=True
+    ).dropna(subset=["Time"])
     origin = table["Time"].min()
     sequence = {
         "subject_id": patient_id,
@@ -66,6 +77,7 @@ def _encode_patient(patient_id: str) -> tuple[dict, int]:
         "numeric_values": [],
         "numeric_mask": [],
         "type_ids": [],
+        "source_indices": table["SourceIndex"].astype(int).tolist(),
     }
     unknown = 0
     for row in table.itertuples(index=False):
@@ -103,6 +115,7 @@ def _task_assets() -> tuple[list[dict], dict[str, str]]:
             {
                 "name": name,
                 "type": "classification",
+                "label_values": list(range(len(labels))),
                 "prototype_keys": keys,
                 "binary": binary,
             }
@@ -111,20 +124,21 @@ def _task_assets() -> tuple[list[dict], dict[str, str]]:
     return specs, texts
 
 
-def _records(path: str, patient_indices: dict[str, int], task_ids: dict[str, int]) -> dict:
-    frame = pd.read_csv(
-        path,
-        usecols=["patient_id", "task_name", "prediction_time", "label"],
-        dtype={"patient_id": str, "task_name": str},
-    )
+def _records(
+    frame: pd.DataFrame, patient_indices: dict[str, int], task_ids: dict[str, int]
+) -> dict:
+    # Intermediate ranges come from task CSVs. Evaluation uses the frozen range-indexed cache.
     cutoff = pd.to_datetime(frame["prediction_time"], format="mixed").astype("int64")
     columns = {
         "sequence_index": np.asarray(
-            [patient_indices[value] for value in frame["patient_id"]], dtype=np.int32
+            [patient_indices[str(value)] for value in frame["patient_id"]], dtype=np.int32
         ),
         "cutoff_time_ns": cutoff.to_numpy(dtype=np.int64),
         "task_id": np.asarray([task_ids[value] for value in frame["task_name"]], dtype=np.int16),
         "label": frame["label"].to_numpy(dtype=np.float32),
+        "input_idx_ranges": (
+            frame["period_begin"].astype(str) + "-" + frame["period_end"].astype(str)
+        ).to_numpy(),
     }
     return {
         "columns": columns,
@@ -153,15 +167,17 @@ def _patient_codes(payload: tuple[str, str]) -> set[str]:
     return {normalize_text(value) for value in frame["code"] if normalize_text(value)}
 
 
+@torch.inference_mode()
 def prepare(args: argparse.Namespace) -> None:
+    if os.path.exists(args.output_dir):
+        raise FileExistsError(args.output_dir)
     adapter = torch.load(args.adapter, map_location="cpu", weights_only=False)
     metadata = dict(adapter["metadata"])
     component_vocab = dict(metadata["component_vocab"])
-    frames = [
-        pd.read_csv(path, usecols=["patient_id"], dtype={"patient_id": str})
-        for path in (args.train_samples, args.validation_samples, args.test_samples)
-    ]
-    patient_ids = sorted(set(pd.concat(frames, ignore_index=True)["patient_id"]))
+    frames = {split: read_task_samples(args.tasks_dir, split) for split in SPLITS}
+    patient_ids = sorted(
+        {str(patient_id) for frame in frames.values() for patient_id in frame["patient_id"]}
+    )
     code_mapping = load_code_descriptions(args.code_mapping)
     code_mapping.update(AGGREGATED_MAPPING)
     observed_codes = set()
@@ -196,8 +212,7 @@ def prepare(args: argparse.Namespace) -> None:
 
     task_specs, prototype_texts = _task_assets()
     requested_texts = sorted(
-        {component_texts[value] for value in missing_components}
-        | set(prototype_texts.values())
+        {component_texts[value] for value in missing_components} | set(prototype_texts.values())
     )
     vectors = encode_texts(
         requested_texts,
@@ -212,17 +227,19 @@ def prepare(args: argparse.Namespace) -> None:
     for value in missing_components:
         matrix[component_vocab[value]] = vector_by_text[component_texts[value]]
 
-    os.makedirs(args.output_dir, exist_ok=True)
+    os.makedirs(args.output_dir)
     torch.save(
-        {"model_name_or_path": args.embedding_model, "embedding_matrix": matrix},
+        {
+            "model_name_or_path": args.embedding_model,
+            "component_vocab": component_vocab,
+            "embedding_matrix": matrix,
+        },
         os.path.join(args.output_dir, "component_embeddings.pt"),
     )
     torch.save(
         {
             "model_name_or_path": args.embedding_model,
-            "embeddings": {
-                key: vector_by_text[text] for key, text in prototype_texts.items()
-            },
+            "embeddings": {key: vector_by_text[text] for key, text in prototype_texts.items()},
         },
         os.path.join(args.output_dir, "semantic_embeddings.pt"),
     )
@@ -257,18 +274,18 @@ def prepare(args: argparse.Namespace) -> None:
         task_specs=task_specs,
         candidate_vocab={},
         dataset="ehrshot",
+        time_unit="hours",
+        time_origin="birth_event",
         unknown_components=unknown_components,
     )
     cache = {
         "metadata": metadata,
         "sequences": sequences,
-        "train": _records(args.train_samples, patient_indices, task_ids),
-        "validation": _records(args.validation_samples, patient_indices, task_ids),
-        "test": _records(args.test_samples, patient_indices, task_ids),
+        **{split: _records(frame, patient_indices, task_ids) for split, frame in frames.items()},
     }
-    for split in ("train", "validation", "test"):
+    for split in SPLITS:
         cache[split]["task_output_counts"] = output_counts
-    torch.save(cache, os.path.join(args.output_dir, "downstream.pt"))
+    torch.save(cache, os.path.join(args.output_dir, "task_samples.pt"))
     print(
         f"Saved {len(sequences)} patients and "
         f"{sum(len(cache[s]['columns']['label']) for s in ('train', 'validation', 'test'))} samples; "
@@ -277,20 +294,24 @@ def prepare(args: argparse.Namespace) -> None:
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Prepare EHRSHOT downstream fine-tuning cache")
-    parser.add_argument("--adapter", required=True)
-    parser.add_argument("--component-inventory", required=True)
-    parser.add_argument("--patient-dir", required=True)
-    parser.add_argument("--code-mapping", required=True)
-    parser.add_argument("--train-samples", required=True)
-    parser.add_argument("--validation-samples", required=True)
-    parser.add_argument("--test-samples", required=True)
-    parser.add_argument("--output-dir", required=True)
+    parser = argparse.ArgumentParser(
+        description="Prepare an intermediate hours-based EHRSHOT cache for the 14 original tasks"
+    )
+    parser.add_argument("--config", default=DATA_CONFIGS["ehrshot"])
+    parser.add_argument("--output-dir")
     parser.add_argument("--embedding-model", default="FremyCompany/BioLORD-2023")
     parser.add_argument("--embedding-batch-size", type=int, default=256)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--workers", type=int, default=64)
-    return parser.parse_args()
+    args = parser.parse_args()
+    paths = load_paths(args.config, "ehrshot")
+    args.adapter = paths["ntp_adapter"]
+    args.component_inventory = paths["text_inventory"]
+    args.patient_dir = paths["timeline"]
+    args.code_mapping = paths["code_mapping"]
+    args.tasks_dir = paths["tasks"]
+    args.output_dir = args.output_dir or paths["hours_cache"]
+    return args
 
 
 if __name__ == "__main__":

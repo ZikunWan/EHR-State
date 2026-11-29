@@ -1,8 +1,13 @@
-"""Task metadata for MIMIC-IV."""
+"""Registry of the 18 MIMIC-IV clinical outcome tasks.
+
+The timeline block routes sample generation. Per-sample labels, prediction
+times, and input ranges come from the corresponding task indexes.
+"""
 
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import Any
 
 TASK_INFO = {
     "ED_Hospitalization": {
@@ -29,6 +34,7 @@ TASK_INFO = {
             "yes": "The patient will die during hospitalization.",
         },
     },
+    # Keep the existing ID used in task indexes and checkpoints.
     "ED_ICU_Tranfer_12hour": {
         "target_key": None,
         "event": "edstays",
@@ -224,7 +230,8 @@ TASK_INFO = {
 }
 
 
-def get_task_info():
+def get_task_info() -> dict[str, dict[str, Any]]:
+    """Return a copy of the clinical outcome registry."""
     return deepcopy(TASK_INFO)
 
 

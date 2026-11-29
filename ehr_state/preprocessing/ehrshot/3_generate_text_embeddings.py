@@ -12,20 +12,29 @@ import torch.distributed as dist
 from tqdm import tqdm
 from transformers import AutoModel, AutoTokenizer
 
-from ehr_state.datasets.ehrshot.dataset import EHRSHOTDataset
+from ehr_state.config import DATA_CONFIGS, load_paths
+from ehr_state.datasets.ehrshot.dataset import EHRSHOTDataset, read_task_samples
 from ehr_state.models.ehr_encoder.text_encoder import TextEncoder
 
 _HARVEST_DATASET = None
 
 
-def init_harvest_worker(data_dir, index_path, code_mapping_path):
-    global _HARVEST_DATASET
-    _HARVEST_DATASET = EHRSHOTDataset(
-        root_dir=data_dir,
-        sample_info_path=index_path,
-        lazy_mode=True,
+def harvest_dataset(data_dir, index_path, code_mapping_path, paths_config):
+    if os.path.isdir(index_path):
+        index_options = {"sample_info": read_task_samples(index_path).to_dict(orient="records")}
+    else:
+        index_options = {"sample_info_path": index_path}
+    return EHRSHOTDataset(
+        patient_dir=data_dir,
         code_mapping_path=code_mapping_path,
+        paths=paths_config,
+        **index_options,
     )
+
+
+def init_harvest_worker(data_dir, index_path, code_mapping_path, paths_config):
+    global _HARVEST_DATASET
+    _HARVEST_DATASET = harvest_dataset(data_dir, index_path, code_mapping_path, paths_config)
 
 
 def harvest_worker(worker_args):
@@ -74,6 +83,7 @@ def harvest_unique_texts(
     data_dir,
     index_file,
     code_mapping_path,
+    paths_config,
     harvest_checkpoint,
     num_workers,
     num_harvest_chunks,
@@ -83,12 +93,7 @@ def harvest_unique_texts(
     os.makedirs(parts_dir, exist_ok=True)
 
     print("Phase 1: Harvesting unique texts from ehr_state.datasets...")
-    dataset = EHRSHOTDataset(
-        root_dir=data_dir,
-        sample_info_path=index_file,
-        lazy_mode=True,
-        code_mapping_path=code_mapping_path,
-    )
+    dataset = harvest_dataset(data_dir, index_file, code_mapping_path, paths_config)
 
     unique_slices = {}
     for i, sample_info in enumerate(dataset.sample_info):
@@ -119,7 +124,7 @@ def harvest_unique_texts(
         with Pool(
             processes=effective_workers,
             initializer=init_harvest_worker,
-            initargs=(data_dir, index_file, code_mapping_path),
+            initargs=(data_dir, index_file, code_mapping_path, paths_config),
         ) as pool:
             for part_idx, result in tqdm(
                 pool.imap_unordered(
@@ -178,7 +183,7 @@ def load_embedding_model(model_path, base_model_path, device):
     if model_path.endswith(".pt"):
         model = TextEncoder(base_model_path)
         state_dict = load_checkpoint_state_dict(model_path)
-        model.load_state_dict(state_dict, strict=False)
+        model.load_state_dict(state_dict)
         print(f"Loaded checkpoint: {model_path}")
         return model.to(device), "text_encoder"
 
@@ -285,29 +290,30 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description="Harvest EHRSHOT table texts and generate text embeddings."
     )
+    parser.add_argument("--config", default=DATA_CONFIGS["ehrshot"])
     parser.add_argument(
         "--stage",
         choices=["harvest", "encode", "all"],
-        default="all",
-        help="Which stage to run.",
+        default="harvest",
+        help="Harvest the input inventory for step 4. Encoding here is optional.",
     )
     parser.add_argument(
         "--data-dir",
         type=str,
         default="",
-        help="EHRSHOT data root.",
+        help="Directory of patient timeline CSVs.",
     )
     parser.add_argument(
         "--index-file",
         type=str,
         default="",
-        help="Sample index CSV.",
+        help="Task CSV directory or a single sample index CSV.",
     )
     parser.add_argument(
         "--code-mapping-path",
         type=str,
         default="",
-        help="Code-to-description JSON. Defaults to <data-dir>/code_2_description.json.",
+        help="Code-to-description JSON.",
     )
     parser.add_argument(
         "--model-path",
@@ -324,7 +330,7 @@ def parse_args():
     parser.add_argument(
         "--cache-dir",
         type=str,
-        default="outputs/embeddings/ehrshot",
+        default="",
         help="Embedding cache dir.",
     )
     parser.add_argument(
@@ -350,17 +356,24 @@ def parse_args():
 
 def main():
     args = parse_args()
-    if args.stage in {"harvest", "all"} and not args.data_dir:
-        raise ValueError("--data-dir is required for harvesting")
-    if args.stage in {"harvest", "all"} and not args.index_file:
-        raise ValueError("--index-file is required for harvesting")
-    args.code_mapping_path = args.code_mapping_path or os.path.join(
-        args.data_dir, "code_2_description.json"
+    paths = load_paths(args.config, "ehrshot")
+    args.data_dir = args.data_dir or paths["timeline"]
+    args.index_file = args.index_file or paths["tasks"]
+    args.code_mapping_path = args.code_mapping_path or paths["code_mapping"]
+    if args.cache_dir:
+        args.harvest_checkpoint = args.harvest_checkpoint or os.path.join(
+            args.cache_dir, "unique_texts_harvested.pkl"
+        )
+        args.final_output = args.final_output or os.path.join(args.cache_dir, "text_embeddings.pt")
+    else:
+        args.cache_dir = os.path.dirname(paths["text_embeddings"])
+        args.harvest_checkpoint = args.harvest_checkpoint or paths["text_inventory"]
+        args.final_output = args.final_output or paths["text_embeddings"]
+    if args.stage in {"encode", "all"} and os.path.exists(args.final_output):
+        raise FileExistsError(args.final_output)
+    should_harvest = args.stage in {"harvest", "all"} and not os.path.exists(
+        args.harvest_checkpoint
     )
-    args.harvest_checkpoint = args.harvest_checkpoint or os.path.join(
-        args.cache_dir, "unique_texts_harvested.pkl"
-    )
-    args.final_output = args.final_output or os.path.join(args.cache_dir, "text_embeddings.pt")
     os.makedirs(args.cache_dir, exist_ok=True)
 
     distributed = int(os.environ.get("WORLD_SIZE", "1")) > 1
@@ -368,12 +381,13 @@ def main():
         init_distributed()
     rank, world_size, device = get_rank_info(distributed)
 
-    if args.stage in ["harvest", "all"]:
+    if should_harvest:
         if rank == 0:
             harvest_unique_texts(
                 data_dir=args.data_dir,
                 index_file=args.index_file,
                 code_mapping_path=args.code_mapping_path,
+                paths_config=args.config,
                 harvest_checkpoint=args.harvest_checkpoint,
                 num_workers=args.num_workers,
                 num_harvest_chunks=args.num_harvest_chunks,

@@ -105,6 +105,7 @@ class EHRTransformer(_BaseEHRTransformer):
                     config.mlp_dim,
                     config.dropout,
                     kv_heads=config.kv_heads,
+                    ffn_alignment=config.ffn_alignment,
                 )
                 for _ in range(config.depth)
             ]

@@ -1,0 +1,10 @@
+# eICU raw tables, fixed splits and the seven clinical tasks.
+eicu:
+  raw: ../input/origin/{EICU_RAW_DIR}  # Directory containing the raw eICU CSV tables.
+  timeline: ../input/cache/training/eicu/timeline
+  work: ../input/cache/training/eicu/.work
+  splits: ../input/metadata/splits/eicu
+  tasks: ../input/metadata/tasks/eicu
+  ntp_adapter: ../input/cache/training/joint/adapter
+  downstream: ../input/cache/training/eicu/clinical
+  text_embeddings: ../input/cache/training/eicu/text_embeddings.pt

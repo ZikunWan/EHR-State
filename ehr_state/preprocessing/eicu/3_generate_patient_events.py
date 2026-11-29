@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 from collections.abc import Iterator, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -22,7 +23,7 @@ import pandas as pd
 from joblib import Parallel, delayed
 from tqdm.auto import tqdm
 
-from ehr_state.utils import glob_paths, unlink_if_exists
+from ehr_state.config import DATA_CONFIGS, TRAIN_CONFIG, load_paths
 
 logger = logging.getLogger(__name__)
 
@@ -184,7 +185,11 @@ def _infusion_rate_unit(description: str) -> str:
 
 def _load_catalog(path: str) -> CatalogIndex:
     """Index one code per description/unit; reject conflicting catalog rows."""
-    frame = pd.read_csv(path, dtype=str, keep_default_na=False)
+    if path.endswith(".json"):
+        with open(path, encoding="utf-8") as handle:
+            frame = pd.DataFrame(json.load(handle)["eicu"]).fillna("")
+    else:
+        frame = pd.read_csv(path, dtype=str, keep_default_na=False)
     required_columns = {"domain", "code", "raw_description", "unit"}
     missing_columns = sorted(required_columns - set(frame.columns))
     if missing_columns:
@@ -217,8 +222,7 @@ def _load_catalog(path: str) -> CatalogIndex:
         codes = values["codes"]
         if len(codes) > 1:
             raise ValueError(
-                f"Catalog maps description={key[0]!r}, unit={key[1]!r} "
-                f"to multiple codes: {codes}"
+                f"Catalog maps description={key[0]!r}, unit={key[1]!r} to multiple codes: {codes}"
             )
         index[key] = (codes[0] if codes else "", categories[0] if categories else "")
     return index
@@ -313,7 +317,7 @@ def _partition_source(
     }
     if os.path.exists(source_dir) and not overwrite:
         if _read_manifest(os.path.join(source_dir, "manifest.json")) == manifest:
-            stay_count = sum(1 for _ in glob_paths(source_dir, "*.jsonl"))
+            stay_count = sum(name.endswith(".jsonl") for name in os.listdir(source_dir))
             logger.info("Skipping completed %s source (%d stays)", spec.name, stay_count)
             return 0, stay_count
         raise FileExistsError(
@@ -352,7 +356,7 @@ def _partition_source(
     if os.path.exists(source_dir):
         shutil.rmtree(source_dir)
     os.replace(building_dir, source_dir)
-    stay_count = sum(1 for _ in glob_paths(source_dir, "*.jsonl"))
+    stay_count = sum(name.endswith(".jsonl") for name in os.listdir(source_dir))
     logger.info("Processed %d %s events across %d stays", event_count, spec.name, stay_count)
     return event_count, stay_count
 
@@ -433,7 +437,7 @@ def _write_patient_events(
 
     output_path = os.path.join(output_dir, f"{stay_id}.parquet")
     os.makedirs((os.path.dirname(output_path) or "."), exist_ok=True)
-    temporary_path = (os.path.splitext(output_path)[0] + ".tmp.parquet")
+    temporary_path = os.path.splitext(output_path)[0] + ".tmp.parquet"
     records = [row for event in events for row in _timeline_rows(event, catalog)]
     frame = pd.DataFrame.from_records(
         records,
@@ -443,7 +447,8 @@ def _write_patient_events(
         frame.to_parquet(temporary_path, index=False)
         os.replace(temporary_path, output_path)
     finally:
-        unlink_if_exists(temporary_path)
+        with suppress(FileNotFoundError):
+            os.unlink(temporary_path)
     return len(records), output_path
 
 
@@ -451,9 +456,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Generate GenHPF-style eICU events grouped by ICU stay."
     )
-    parser.add_argument("--raw-dir", required=True)
-    parser.add_argument("--catalog-path", required=True)
-    parser.add_argument("--output-dir", required=True)
+    parser.add_argument("--raw-dir")
+    parser.add_argument("--config", default=DATA_CONFIGS["eicu"])
+    parser.add_argument("--train-config", default=TRAIN_CONFIG)
+    parser.add_argument("--catalog-path")
+    parser.add_argument("--output-dir")
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--chunk-size", type=int, default=500_000)
     parser.add_argument("--overwrite", action="store_true")
@@ -462,6 +469,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if None in (args.raw_dir, args.catalog_path, args.output_dir):
+        paths = load_paths(args.config, "eicu")
+        args.raw_dir = args.raw_dir or paths["raw"]
+        args.catalog_path = args.catalog_path or load_paths(args.train_config, "joint_timeline")["catalog"]
+        args.output_dir = args.output_dir or paths["timeline"]
+    if os.path.exists(args.output_dir) and not args.overwrite:
+        raise FileExistsError(args.output_dir)
     if args.num_workers < 1 or args.chunk_size < 1:
         raise ValueError("--num-workers and --chunk-size must be positive")
     patient_path = _raw_table_path(args.raw_dir, "patient")
@@ -483,7 +497,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     stay_end_times = dict(zip(stays["patientunitstayid"], end_times, strict=True))
     catalog = _load_catalog(args.catalog_path)
 
-    work_dir = os.path.join((os.path.dirname(args.output_dir) or "."), f".{os.path.basename(args.output_dir)}.work")
+    work_dir = os.path.join(
+        (os.path.dirname(args.output_dir) or "."), f".{os.path.basename(args.output_dir)}.work"
+    )
     for spec in source_specs:
         _partition_source(
             spec,
@@ -496,7 +512,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     stay_ids = sorted((_stay_id(value) for value in stays["patientunitstayid"]), key=int)
-    building_output_dir = os.path.join((os.path.dirname(args.output_dir) or "."), f".{os.path.basename(args.output_dir)}.building")
+    building_output_dir = os.path.join(
+        (os.path.dirname(args.output_dir) or "."), f".{os.path.basename(args.output_dir)}.building"
+    )
     if os.path.exists(building_output_dir):
         shutil.rmtree(building_output_dir)
     os.makedirs(building_output_dir)
@@ -504,7 +522,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         delayed(_write_patient_events)(stay_id, work_dir, building_output_dir, catalog)
         for stay_id in tqdm(stay_ids, desc="Writing eICU patient events", unit="stay")
     )
-    row_counts = {int(os.path.splitext(os.path.basename(path))[0]): row_count for row_count, path in results}
+    row_counts = {
+        int(os.path.splitext(os.path.basename(path))[0]): row_count for row_count, path in results
+    }
     stay_index = stays[
         [
             "patientunitstayid",

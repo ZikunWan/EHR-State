@@ -7,6 +7,8 @@ import numpy
 import pandas as pd
 import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
+
 TIMELINE_FILES = {
     "hosp": {
         "patients",
@@ -108,9 +110,15 @@ def select_source_files(file_names, required):
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Merge raw MIMIC-IV events by patient.")
-    parser.add_argument("--raw-root", required=True)
-    parser.add_argument("--output-root", required=True)
-    return parser.parse_args()
+    parser.add_argument("--raw-root")
+    parser.add_argument("--output-root")
+    parser.add_argument("--config", default=DATA_CONFIGS["mimic_iv"])
+    args = parser.parse_args()
+    if args.raw_root is None or args.output_root is None:
+        paths = load_paths(args.config, "mimic_iv")
+        args.raw_root = args.raw_root or paths["raw"]
+        args.output_root = args.output_root or paths["work"]
+    return args
 
 
 def main():

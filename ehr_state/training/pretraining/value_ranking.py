@@ -170,9 +170,7 @@ class ContinuousRankingDataset(Dataset):
 def collate_packed_ranking(groups: list[dict]) -> dict[str, torch.Tensor | int]:
     """Pack patient histories and append each ranking query to its own sequence."""
     samples = [sample for group in groups for sample in group["samples"]]
-    lengths = torch.tensor(
-        [len(sample["event_ids"]) + 1 for sample in samples], dtype=torch.long
-    )
+    lengths = torch.tensor([len(sample["event_ids"]) + 1 for sample in samples], dtype=torch.long)
     integer_fields = ("event_ids", "item_ids", "unit_ids", "value_text_ids", "type_ids")
     batch: dict[str, torch.Tensor | int] = {}
     for field in integer_fields:

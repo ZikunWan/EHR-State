@@ -36,11 +36,11 @@ class EHRStateForPretraining(PrecomputedEmbeddingAdapter):
         self.ntp_time_scale_days = float(ntp_time_scale_days)
         self.ranking_microbatch_samples = ranking_microbatch_samples
         self.ntp = NextTimePointPredictionHead(
-            config.dim,
+            self.patient_embedding_dim,
             event_vocab_size,
         )
         self.value_ranking = ValueRankingHead(
-            config.dim,
+            self.patient_embedding_dim,
             ranking_dim,
             student_temperature=ranking_student_temperature,
             target_temperature=ranking_target_temperature,
@@ -137,6 +137,24 @@ class EHRStateForPretraining(PrecomputedEmbeddingAdapter):
         value_states = self.encoder.embedding.numeric_proj(
             self.encoder.embedding.numeric_embedding(batch["numeric_values"], feature_ids)
         )
+        if "loss_group_lengths" in batch:
+            # Keep each contrastive candidate set fixed when DP world size changes.
+            lengths = batch["loss_group_lengths"]
+            if not lengths or min(lengths) < 2 or sum(lengths) != len(value_states):
+                raise ValueError("Invalid fixed VU loss group lengths")
+            offset = 0
+            loss = value_states.sum() * 0
+            for length in lengths:
+                end = offset + length
+                output = self.value_unit(
+                    value_states[offset:end],
+                    unit_states[offset:end],
+                    batch["reference_values"][offset:end],
+                    batch["family_ids"][offset:end],
+                )
+                loss = loss + output["loss"] * length / len(value_states)
+                offset = end
+            return {"loss": loss}
         return self.value_unit(
             value_states,
             unit_states,

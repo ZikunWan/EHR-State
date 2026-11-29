@@ -4,12 +4,15 @@ import os
 import time
 import warnings
 from collections import OrderedDict, defaultdict
+from collections.abc import Mapping
 from importlib import import_module
 
 import pandas as pd
+import torch
 from torch.utils.data import Dataset
 from tqdm import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.ehrshot.task_info import get_task_info
 from ehr_state.datasets.mimic_iv.dataset import EncodedTaskDataset
 from ehr_state.utils.measurement_cache import get_or_build_measurement_table, stable_cache_key
@@ -143,11 +146,12 @@ def _normalize_ehrshot_sample_info(sample_info):
     return sample_info
 
 
-def _init_ehrshot_table_length_worker(root_dir, code_mapping_path):
+def _init_ehrshot_table_length_worker(patient_dir, code_mapping_path):
     global _TABLE_LENGTH_WORKER_DATASET
     worker_dataset = EHRSHOTDataset.__new__(EHRSHOTDataset)
-    worker_dataset.root_dir = root_dir
-    worker_dataset.ehr_dir = os.path.join(root_dir, "patients")
+    worker_dataset.ehr_dir = patient_dir
+    worker_dataset.patient_cache_size = 1
+    worker_dataset._patient_cache = OrderedDict()
     worker_dataset.code_2_description = load_code_descriptions(code_mapping_path)
     worker_dataset.code_2_description.update(AGGREGATED_MAPPING)
     _TABLE_LENGTH_WORKER_DATASET = worker_dataset
@@ -161,8 +165,46 @@ def _compute_ehrshot_table_length_worker(payload):
     return idx, cache_key, table_length
 
 
+def read_task_samples(tasks_dir: str, split: str | None = None) -> pd.DataFrame:
+    """Read the original task CSVs in benchmark task order."""
+    if split == "validation":
+        split = "val"
+    splits = ("train", "val", "test")
+    if split is not None and split not in splits:
+        raise ValueError(f"Unknown EHRSHOT split: {split}")
+    return pd.concat(
+        [
+            pd.read_csv(os.path.join(tasks_dir, part, f"{task}.csv"), low_memory=False)
+            for part in (splits if split is None else (split,))
+            for task in get_task_info()
+        ],
+        ignore_index=True,
+    )
+
+
 class EHRSHOTDataset(Dataset):
-    from_cache = staticmethod(EncodedTaskDataset)
+    @staticmethod
+    def from_cache(
+        cache: Mapping | str | os.PathLike[str] | None = None,
+        *,
+        split: str,
+        paths: str = DATA_CONFIGS["ehrshot"],
+        **kwargs,
+    ) -> EncodedTaskDataset:
+        """Open the frozen original EHRSHOT benchmark with its stored input ranges."""
+        if cache is None:
+            cache = os.path.join(load_paths(paths, "ehrshot")["downstream"], "task_samples.pt")
+        if isinstance(cache, (str, os.PathLike)):
+            cache = torch.load(cache, map_location="cpu", weights_only=False)
+        specs = cache["metadata"]["task_specs"]
+        if len(specs) != len(get_task_info()) or {spec["name"] for spec in specs} != set(
+            get_task_info()
+        ):
+            raise ValueError("Expected the 14 original EHRSHOT tasks in the cache")
+        dataset = EncodedTaskDataset(cache, split=split, **kwargs)
+        if "input_idx_ranges" not in dataset.records["columns"]:
+            raise ValueError("EHRSHOT evaluation requires stored input_idx_ranges")
+        return dataset
 
     def __init__(
         self,
@@ -174,13 +216,22 @@ class EHRSHOTDataset(Dataset):
         task_name=None,
         use_table_length_cache=False,
         code_mapping_path=None,
+        *,
+        patient_dir=None,
+        split=None,
+        paths=DATA_CONFIGS["ehrshot"],
     ):
         self.task_schema = get_task_info()
-        self.root_dir = root_dir
-        self.code_mapping_path = code_mapping_path or os.path.join(
-            self.root_dir, "code_2_description.json"
+        configured = load_paths(paths, "ehrshot") if root_dir is None else None
+        self.ehr_dir = patient_dir or (
+            configured["timeline"] if root_dir is None else os.path.join(root_dir, "patients")
         )
-        self.ehr_dir = os.path.join(root_dir, "patients")
+        self.root_dir = root_dir or os.path.dirname(self.ehr_dir)
+        self.code_mapping_path = code_mapping_path or (
+            configured["code_mapping"]
+            if root_dir is None
+            else os.path.join(root_dir, "code_2_description.json")
+        )
         self.patient_cache_size = int(os.environ.get("EHRSHOT_PATIENT_CACHE_SIZE", "8"))
         self._patient_cache = OrderedDict()
         self.sample_info_path = sample_info_path
@@ -189,7 +240,8 @@ class EHRSHOTDataset(Dataset):
         self.local_rank = int(os.environ.get("LOCAL_RANK", "-1"))
         self.table_length_cache_dir = os.path.join(self.root_dir, "cache", "table_length")
         self.measurement_cache_dir = os.path.join(self.root_dir, "cache", "measurement_table")
-        os.makedirs(self.table_length_cache_dir, exist_ok=True)
+        if self.use_table_length_cache:
+            os.makedirs(self.table_length_cache_dir, exist_ok=True)
         sample_info_name = (
             os.path.basename(self.sample_info_path)
             if self.sample_info_path
@@ -200,7 +252,11 @@ class EHRSHOTDataset(Dataset):
         )
 
         if sample_info is None:
-            df = pd.read_csv(self.sample_info_path, low_memory=False)
+            df = (
+                pd.read_csv(self.sample_info_path, low_memory=False)
+                if self.sample_info_path is not None
+                else read_task_samples(load_paths(paths, "ehrshot")["tasks"], split)
+            )
             self.sample_info = df.to_dict(orient="records")
         else:
             self.sample_info = list(sample_info)
@@ -208,11 +264,14 @@ class EHRSHOTDataset(Dataset):
             _normalize_ehrshot_sample_info(dict(sample)) for sample in self.sample_info
         ]
 
-        # Filter by specific task if provided
+        unknown_tasks = {
+            sample.get("task_name") for sample in self.sample_info
+        } - self.task_schema.keys()
+        if unknown_tasks or (task_name is not None and task_name not in self.task_schema):
+            raise ValueError("Only the 14 original EHRSHOT tasks are supported")
         if task_name is not None:
-            task_name = [task_name]
             self.sample_info = [
-                sample for sample in self.sample_info if sample.get("task_name") in task_name
+                sample for sample in self.sample_info if sample["task_name"] == task_name
             ]
 
         if self.use_table_length_cache and self.sample_info:
@@ -283,7 +342,7 @@ class EHRSHOTDataset(Dataset):
         num_workers = max(1, min(requested_workers, len(tasks)))
 
         if num_workers == 1:
-            _init_ehrshot_table_length_worker(self.root_dir, self.code_mapping_path)
+            _init_ehrshot_table_length_worker(self.ehr_dir, self.code_mapping_path)
             iterator = (_compute_ehrshot_table_length_worker(task) for task in tasks)
             for idx, cache_key, table_length in tqdm(
                 iterator, total=len(tasks), desc="Computing EHRSHOT table_length"
@@ -297,7 +356,7 @@ class EHRSHOTDataset(Dataset):
             with mp.get_context("fork").Pool(
                 processes=num_workers,
                 initializer=_init_ehrshot_table_length_worker,
-                initargs=(self.root_dir, self.code_mapping_path),
+                initargs=(self.ehr_dir, self.code_mapping_path),
             ) as pool:
                 for idx, cache_key, table_length in tqdm(
                     pool.imap_unordered(
@@ -384,13 +443,6 @@ class EHRSHOTDataset(Dataset):
         period_begin = _safe_int_index(sample.get("period_begin"))
         period_end = _safe_int_index(sample.get("period_end"))
         context_slice = patient_info.iloc[period_begin : period_end + 1]
-        if sample.get("visit_start") is not None and sample.get("visit_end") is not None:
-            visit_start = pd.to_datetime(sample["visit_start"], errors="coerce")
-            visit_end = pd.to_datetime(sample["visit_end"], errors="coerce")
-            if not pd.isna(visit_start) and not pd.isna(visit_end):
-                context_slice = context_slice[
-                    (context_slice["start"] >= visit_start) & (context_slice["start"] <= visit_end)
-                ]
         context_info = pd.concat([person_info, context_slice])
         context_info = context_info.assign(_source_index=context_info.index)
         groups = []
@@ -447,6 +499,7 @@ class EHRSHOTDataset(Dataset):
                 if pd.isna(unit):
                     unit = ""
 
+                table_item = str(item_name)
                 # Normalize person rows to fixed Item names.
                 if str(event_name).lower() == "person":
                     code_text = str(code)
@@ -467,9 +520,6 @@ class EHRSHOTDataset(Dataset):
                         table_item = "Ethnicity"
                         value = str(raw_description)
 
-                else:
-                    table_item = str(item_name)
-
                 rows.append(
                     {
                         "Time": start_time,
@@ -481,8 +531,9 @@ class EHRSHOTDataset(Dataset):
                     }
                 )
                 if include_source_index:
-                    rows[-1]["SourceIndex"] = (-1 if event_name.lower() == "person"
-                                                else int(item["_source_index"]))
+                    rows[-1]["SourceIndex"] = (
+                        -1 if event_name.lower() == "person" else int(item["_source_index"])
+                    )
 
         columns = ["Time", "Item", "Value", "Unit", "Category"]
         if include_code:
@@ -501,19 +552,6 @@ class EHRSHOTDataset(Dataset):
 
     def _process_item(self, index):
         sample = self.sample_info[index]
-        if sample.get("task") == "pretraining_context":
-            measurement_df = self._cached_measurement_table(sample)
-            output_sample = {
-                "idx": index,
-                "input": "",
-                "output": "",
-                "task_info": {"task": "pretraining_context"},
-                "instruction": "",
-                "measurement_table": measurement_df,
-                "table_length": len(measurement_df),
-            }
-            return output_sample
-
         task_name = sample["task_name"]
         measurement_df = self._cached_measurement_table(sample)
 
@@ -544,8 +582,6 @@ class EHRSHOTDataset(Dataset):
             sample.get("task_name"),
             sample.get("period_begin"),
             sample.get("period_end"),
-            sample.get("visit_start"),
-            sample.get("visit_end"),
         )
         return get_or_build_measurement_table(
             self.measurement_cache_dir,

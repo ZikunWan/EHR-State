@@ -25,6 +25,7 @@ class EHREncoderConfig(PretrainedConfig):
         # 5 condition_occurrence; 6 drug_exposure; 7 procedure_occurrence;
         # 8 device_exposure; 9 measurement; 10 observation; 11 death; 12 note;
         # 13 note_nlp; 14 specimen; 15 fact_relationship. ID 0 is padding/unknown.
+        ffn_alignment: int = 1,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
@@ -34,6 +35,13 @@ class EHREncoderConfig(PretrainedConfig):
         self.heads = heads
         self.kv_heads = heads if kv_heads is None else kv_heads
         self.mlp_dim = mlp_dim
+        if (
+            isinstance(ffn_alignment, bool)
+            or not isinstance(ffn_alignment, int)
+            or ffn_alignment < 1
+        ):
+            raise ValueError("ffn_alignment must be a positive integer")
+        self.ffn_alignment = ffn_alignment
         self.dropout = dropout
         self.max_sequence_length = max_sequence_length
         if position_encoding != "age_rope":

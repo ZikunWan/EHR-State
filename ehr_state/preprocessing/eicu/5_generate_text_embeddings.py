@@ -14,10 +14,42 @@ from typing import Any
 
 import pandas as pd
 import torch
+from torch.nn import functional as F
 from tqdm.auto import tqdm
+from transformers import AutoModel, AutoTokenizer
 
-from ehr_state.preprocessing.embed_semantics import encode_texts
-from ehr_state.utils import glob_paths
+from ehr_state.config import DATA_CONFIGS, TRAIN_CONFIG, load_paths
+
+
+def encode_texts(
+    texts: list[str],
+    model_name_or_path: str,
+    *,
+    device: torch.device,
+    batch_size: int = 256,
+    max_length: int = 128,
+) -> torch.Tensor:
+    """Mean-pool and L2-normalize text encoder representations."""
+    if batch_size < 1 or max_length < 1:
+        raise ValueError("batch_size and max_length must be positive")
+    tokenizer = AutoTokenizer.from_pretrained(model_name_or_path)
+    encoder = AutoModel.from_pretrained(model_name_or_path).to(device).eval()
+    chunks = []
+    for start in tqdm(range(0, len(texts), batch_size), desc="Semantic embeddings"):
+        tokens = tokenizer(
+            texts[start : start + batch_size],
+            padding=True,
+            truncation=True,
+            max_length=max_length,
+            return_tensors="pt",
+        )
+        tokens = {key: value.to(device) for key, value in tokens.items()}
+        hidden = encoder(**tokens).last_hidden_state
+        mask = tokens["attention_mask"].unsqueeze(-1).to(hidden.dtype)
+        pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp_min(1)
+        chunks.append(F.normalize(pooled.float(), dim=-1).cpu())
+    return torch.cat(chunks) if chunks else torch.empty(0, encoder.config.hidden_size)
+
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +107,11 @@ def _file_signature(path: str) -> dict[str, Any]:
 def _patient_paths(patient_events_dir: str) -> list[str]:
     if not os.path.isdir(patient_events_dir):
         raise FileNotFoundError(f"eICU patient event directory not found: {patient_events_dir}")
-    paths = sorted(glob_paths(patient_events_dir, "*.parquet"))
+    paths = sorted(
+        os.path.join(patient_events_dir, name)
+        for name in os.listdir(patient_events_dir)
+        if name.endswith(".parquet")
+    )
     if not paths:
         raise FileNotFoundError(f"No eICU patient event files found in {patient_events_dir}")
     return paths
@@ -131,12 +167,15 @@ def _harvest_patient_chunk(
 
 
 def _catalog_texts(catalog_path: str) -> tuple[set[str], set[str]]:
-    frame = pd.read_csv(
-        catalog_path,
-        usecols=["raw_description", "unit"],
-        dtype=str,
-        keep_default_na=False,
-    )
+    if catalog_path.endswith(".json"):
+        frame = pd.DataFrame(_read_json(catalog_path)["eicu"])
+    else:
+        frame = pd.read_csv(
+            catalog_path,
+            usecols=["raw_description", "unit"],
+            dtype=str,
+            keep_default_na=False,
+        )
     descriptions = {
         text for value in frame["raw_description"] if (text := _clean_text(value)) is not None
     }
@@ -281,9 +320,14 @@ def generate_embeddings(
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU BioLORD text embeddings.")
-    parser.add_argument("--patient-events-dir", required=True, help="Directory containing this project's GenHPF-style eICU patient events.")
-    parser.add_argument("--catalog-path", required=True)
-    parser.add_argument("--output-path", required=True)
+    parser.add_argument(
+        "--patient-events-dir",
+        help="Directory containing this project's GenHPF-style eICU patient events.",
+    )
+    parser.add_argument("--catalog-path")
+    parser.add_argument("--config", default=DATA_CONFIGS["eicu"])
+    parser.add_argument("--train-config", default=TRAIN_CONFIG)
+    parser.add_argument("--output-path")
     parser.add_argument("--model-name-or-path", default="FremyCompany/BioLORD-2023")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--num-workers", type=int, default=4)
@@ -296,6 +340,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if None in (args.patient_events_dir, args.catalog_path, args.output_path):
+        paths = load_paths(args.config, "eicu")
+        args.patient_events_dir = args.patient_events_dir or paths["timeline"]
+        args.catalog_path = args.catalog_path or load_paths(args.train_config, "joint_timeline")["catalog"]
+        args.output_path = args.output_path or paths["text_embeddings"]
     for argument, value in {
         "--num-workers": args.num_workers,
         "--patients-per-chunk": args.patients_per_chunk,
@@ -323,7 +372,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "patients_per_chunk": args.patients_per_chunk,
         "text_value_rule": "nonempty and nonnumeric",
     }
-    work_dir = (os.path.splitext(args.output_path)[0] + ".work")
+    work_dir = os.path.splitext(args.output_path)[0] + ".work"
     _prepare_harvest(os.path.join(work_dir, "harvest"), manifest, overwrite=args.overwrite)
     vocabulary = harvest_texts(
         patient_paths,

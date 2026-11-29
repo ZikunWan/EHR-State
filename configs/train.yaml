@@ -1,0 +1,130 @@
+# Shared MIMIC-IV and eICU event vocabulary and adapter build inputs.
+joint_timeline:
+  adapter: ../input/cache/training/joint/adapter
+  catalog: ../input/utils/input_catalog.json
+  token_dictionary: ../input/utils/token_dictionary.csv
+  sharded_adapter: ../input/cache/training/joint/.sharded_adapter
+  text_embeddings: ../input/cache/training/joint/text_embeddings.pt
+
+# Reference data and BioLORD weights used to generate training caches.
+training_assets:
+  omop_concepts: ../input/utils/omop/CONCEPT.csv  # OMOP vocabulary TSV.
+  loinc: ../input/utils/loinc  # Extracted LOINC 2.83 release with LoincTable/ and AccessoryFiles/.
+  biolord: ../outputs/BioLORD-2023  # Local BioLORD-2023 text encoder.
+
+# Initial training with NTP, value ranking and value-unit prediction.
+pretraining:
+  paths:
+    model_config: model.json
+    sequence_cache: ../input/cache/training/joint/adapter
+    component_embedding_cache: ../input/cache/training/joint/standard_code_embeddings.pt  # Standard-code vectors for the joint adapter.
+    ranking_cache: ../input/cache/training/joint/value_ranking.pt  # Value-ranking targets for the joint adapter.
+    value_unit_cache: ../input/cache/training/joint/value_unit.pt  # Value-unit targets for the joint adapter.
+    output: ../outputs/pretraining
+  settings:
+    pretraining:
+      context_events: 24576  # Also sets the model context limit during pretraining.
+      ranking_context_events: 4095
+      ntp_time_scale_days: 0.0006944444444444445
+      ntp_time_loss_weight: 1.0
+
+    objectives:
+      ntp: 1.0
+      value_ranking: 0.05
+      value_unit: 0.005
+
+    validation:
+      windows_per_source: 256
+      seed: 42
+      every_updates: 200
+
+    training:
+      zero_stage: 2
+      seed: 42
+      epochs: 5
+      global_targets_per_update: 1048576
+      max_tokens_per_gpu: 24576
+      max_samples_per_gpu: 256
+      ranking_microbatch_samples: 0  # 0 uses a full forward. Positive values chunk patient histories.
+      activation_checkpointing: true
+      global_ranking_groups_per_update: 16
+      global_value_unit_groups_per_batch: 128
+      log_every: 10
+      max_grad_norm: 1.0
+      cached_shards: 8
+      optimizer_groups:
+        encoder_hidden:
+          lr: 0.0001
+          weight_decay: 0.01
+        input_embedding:
+          lr: 0.0001
+          weight_decay: 0.01
+        norm_bias:
+          lr: 5.0e-05
+          weight_decay: 0.0
+        event_head:
+          lr: 0.0001
+          weight_decay: 0.01
+        time_head:
+          lr: 5.0e-05
+          weight_decay: 0.01
+        value_ranking:
+          lr: 0.0001
+          weight_decay: 0.01
+        value_unit:
+          lr: 0.0001
+          weight_decay: 0.01
+        patient_readout:
+          lr: 0.0001
+          weight_decay: 0.01
+      schedule:
+        warmup_fraction: 0.02
+        decay_fraction: 0.2
+        minimum_factor: 0.1
+      value_unit_items_per_loss: 8
+
+post_training:
+  paths:
+    model_config: model.json
+    sequence_cache: ../input/cache/training/joint/adapter
+    native_sequence_cache: ../input/cache/training/mimic_iv/clinical/adapter
+    indexed_sequence_cache: ../input/cache/training/joint/indexed_windows  # Indexed MIMIC-IV/eICU windows directory.
+    native_indexed_cache: ../input/cache/training/mimic_iv/clinical/indexed_windows  # Optional MIMIC-IV-only window index directory.
+    sampled_cache: ../input/cache/training/joint/post_training  # Training samples directory with inputs.npz and labels.npz.
+    validation_cache: ../input/cache/training/joint/post_training/validation.pt  # Fixed post-training validation samples (.pt).
+    standard_code_embeddings: ../input/cache/training/mimic_iv/standard_code_embeddings.pt  # MIMIC-IV standard-code vectors.
+    pretrained_checkpoint: ../outputs/pretraining/checkpoints/{PRETRAINED_CHECKPOINT_DIR}/model.safetensors  # Set your checkpoint directory with its matching config.json.
+    output: ../outputs/post_training
+    model_export: ../outputs/ehr_state  # Selected weights, configuration and component vocabulary.
+  settings:
+    activation_checkpointing: false  # Recompute encoder activations on backward when enabled.
+    cuda_allocator: expandable_segments:True
+    eval_batch_size: 32
+    validation_cap_per_task: 128  # Per clinical task or Laboratory anchor condition.
+    eval_every_updates: 1000
+    eval_tokens_per_gpu: 24576
+    freeze_shared_projection: false
+    max_events: 8192
+    optimizer_groups:
+      encoder_hidden:
+        lr: 5.0e-6
+        weight_decay: 0.01
+      input_embedding:
+        lr: 5.0e-6
+        weight_decay: 0.01
+      norm_bias:
+        lr: 2.5e-6
+        weight_decay: 0.0
+      patient_readout:
+        lr: 5.0e-6
+        weight_decay: 0.01
+    report_to: none
+    run_name: EHR-State-post-training
+    samples_per_gpu: 256
+    seed: 42
+    tokens_per_gpu: 24576
+    workers: 2
+    zero_options:
+      overlap_comm: true
+      reduce_bucket_size: 50000000
+    zero_stage: 2

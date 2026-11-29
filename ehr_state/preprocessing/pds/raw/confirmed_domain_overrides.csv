@@ -1,0 +1,48 @@
+item,code,domain
+(2) BENIGN BREAST BIOPSY,SNOMEDCT/122548005,procedure_occurrence
+2 CESAREAN,SNOMEDCT/11466000,procedure_occurrence
+ABVASIO,RxNorm/253337,drug_exposure
+AMIGADLA SURGERY (WHEN CHILD),SNOMEDCT/173422009,procedure_occurrence
+AMIGDALECTOMY,SNOMEDCT/173422009,procedure_occurrence
+AMYDALECTOMY,SNOMEDCT/173422009,procedure_occurrence
+ANNENDECTOMY,SNOMEDCT/80146002,procedure_occurrence
+ANTIANDROGEN THERAPY,SNOMEDCT/707266006,drug_exposure
+APENDECTOMY,SNOMEDCT/80146002,procedure_occurrence
+APENDICECTOMY,SNOMEDCT/80146002,procedure_occurrence
+APPENDECTOMIA,SNOMEDCT/80146002,procedure_occurrence
+APPENDECTOMIC OP,SNOMEDCT/80146002,procedure_occurrence
+APPENDECTOMY,SNOMEDCT/80146002,procedure_occurrence
+APPENDECTOMY AND TUMOR EXSTIRPATION,SNOMEDCT/80146002,procedure_occurrence
+APPENDEKCTOMIA,SNOMEDCT/80146002,procedure_occurrence
+APPENDEKTOMIE,SNOMEDCT/80146002,procedure_occurrence
+APPENDELCTOMIE,SNOMEDCT/80146002,procedure_occurrence
+APPENDICETOMY,SNOMEDCT/80146002,procedure_occurrence
+APPENDICTOMIA,SNOMEDCT/80146002,procedure_occurrence
+APPENDISECTOMY,SNOMEDCT/80146002,procedure_occurrence
+Aspartate aminotransferase,SNOMEDCT/26091008,measurement
+Aspiration biopsy,SNOMEDCT/48635004,procedure_occurrence
+BIOPSY BREAST,SNOMEDCT/122548005,procedure_occurrence
+BLOODS TRANSFUSIONS,SNOMEDCT/116859006,procedure_occurrence
+BREAST BIOPSY,SNOMEDCT/122548005,procedure_occurrence
+Biopsy breast,SNOMEDCT/122548005,procedure_occurrence
+Bowel Obstruction,SNOMEDCT/81060008,condition_occurrence
+Breast operation,SNOMEDCT/392090004,procedure_occurrence
+CAESAREAN SECTION,SNOMEDCT/11466000,procedure_occurrence
+CAESARIAN SECTION,SNOMEDCT/11466000,procedure_occurrence
+CATARACT EXTRACTION,SNOMEDCT/54885007,procedure_occurrence
+CENTRAL LINE INSERTION,SNOMEDCT/233527006,procedure_occurrence
+CESAREAN SECTION,SNOMEDCT/11466000,procedure_occurrence
+CESARIAN SECTION,SNOMEDCT/11466000,procedure_occurrence
+CORONARY ARTERY BYPASS GRAFTING,SNOMEDCT/232717009,procedure_occurrence
+Caesarean section,SNOMEDCT/11466000,procedure_occurrence
+Colectomy total,SNOMEDCT/26390003,procedure_occurrence
+DRUG THERAPY,SNOMEDCT/416608005,drug_exposure
+Foot operation,SNOMEDCT/61661004,procedure_occurrence
+HIP REPLACEMENT,SNOMEDCT/52734007,procedure_occurrence
+HYSTERECTOMY,SNOMEDCT/236886002,procedure_occurrence
+Haemoglobin,SNOMEDCT/38082009,measurement
+Intestinal operation,SNOMEDCT/34853001,procedure_occurrence
+LAMINECTOMY,SNOMEDCT/387731002,procedure_occurrence
+LAPAROSCOPY,SNOMEDCT/73632009,procedure_occurrence
+LUMPECTOMY,SNOMEDCT/392021009,procedure_occurrence
+OPERATION (SHOULDER),SNOMEDCT/78559005,procedure_occurrence

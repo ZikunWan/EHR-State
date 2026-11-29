@@ -151,9 +151,7 @@ class SelfAttention(nn.Module):
 
         if q.is_cuda:
             if q.dtype != torch.bfloat16:
-                raise RuntimeError(
-                    "CUDA attention requires BF16 autocast; refusing to fall back"
-                )
+                raise RuntimeError("CUDA attention requires BF16 autocast; refusing to fall back")
             if sequence_mask is not None and sequence_mask.dim() != 2:
                 raise RuntimeError(
                     "CUDA attention requires a 2D sequence mask; refusing to fall back"
@@ -206,8 +204,17 @@ class SelfAttention(nn.Module):
 
 
 class FeedForward(nn.Module):
-    def __init__(self, dim: int, hidden_dim: int, dropout: float = 0.0) -> None:
+    def __init__(
+        self, dim: int, hidden_dim: int, dropout: float = 0.0, ffn_alignment: int = 1
+    ) -> None:
         super().__init__()
+        if (
+            isinstance(ffn_alignment, bool)
+            or not isinstance(ffn_alignment, int)
+            or ffn_alignment < 1
+        ):
+            raise ValueError("ffn_alignment must be a positive integer")
+        self.ffn_alignment = ffn_alignment
         # SwiGLU needs double the hidden dimension for the chunking
         inner_dim = int(hidden_dim * 2 / 3)
         self.w12 = nn.Linear(dim, inner_dim * 2, bias=False)
@@ -216,6 +223,28 @@ class FeedForward(nn.Module):
         self.dropout2 = nn.Dropout(dropout)
 
     def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        width = self.w3.in_features
+        padding = (-width) % self.ffn_alignment
+        if padding:
+            # Pad values and gates separately so their SwiGLU pairing stays intact.
+            # These are transient differentiable tensors, never checkpoint parameters.
+            weights = torch.cat(
+                [
+                    F.pad(self.w12.weight[:width], (0, 0, 0, padding)),
+                    F.pad(self.w12.weight[width:], (0, 0, 0, padding)),
+                ]
+            )
+            values, gates = F.linear(hidden_states, weights).chunk(2, dim=-1)
+            hidden_states = F.silu(gates) * values
+            if self.training and self.dropout1.p:
+                # Preserve the original dropout mask shape and RNG consumption.
+                hidden_states = F.pad(
+                    self.dropout1(hidden_states[..., :width].contiguous()), (0, padding)
+                )
+            else:
+                hidden_states = self.dropout1(hidden_states)
+            hidden_states = F.linear(hidden_states, F.pad(self.w3.weight, (0, padding)))
+            return self.dropout2(hidden_states)
         values, gates = self.w12(hidden_states).chunk(2, dim=-1)
         hidden_states = F.silu(gates) * values
         hidden_states = self.dropout1(hidden_states)
@@ -231,6 +260,7 @@ class TransformerBlock(nn.Module):
         mlp_dim: int,
         dropout: float = 0.0,
         kv_heads: int | None = None,
+        ffn_alignment: int = 1,
     ) -> None:
         super().__init__()
         self.norm1 = nn.RMSNorm(dim, eps=1e-8)
@@ -242,7 +272,7 @@ class TransformerBlock(nn.Module):
             proj_drop=dropout,
         )
         self.norm2 = nn.RMSNorm(dim, eps=1e-8)
-        self.ffn = FeedForward(dim, mlp_dim, dropout)
+        self.ffn = FeedForward(dim, mlp_dim, dropout, ffn_alignment=ffn_alignment)
 
     def forward(
         self,

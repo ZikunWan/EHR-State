@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import math
 import os
@@ -12,9 +11,9 @@ from collections import Counter
 from collections.abc import Sequence
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.eicu.task_info import TASK_INFO
 
 logger = logging.getLogger(__name__)
@@ -31,16 +30,6 @@ def _parse_tasks(value: str) -> tuple[str, ...]:
     return tasks
 
 
-def _write_json(records: Sequence[dict[str, Any]], path: str) -> None:
-    os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
-    temporary_path = os.fspath(path) + ".tmp"
-    with open(temporary_path, "w", encoding="utf-8") as output_file:
-        json.dump(records, output_file, ensure_ascii=False, indent=2)
-        output_file.write("\n")
-    shutil.copyfile(temporary_path, path)
-    os.unlink(temporary_path)
-
-
 def _write_csv(frame: pd.DataFrame, path: str) -> None:
     os.makedirs((os.path.dirname(path) or "."), exist_ok=True)
     temporary_path = os.fspath(path) + ".tmp"
@@ -53,35 +42,10 @@ def load_patient_splits(directory: str) -> dict[str, str]:
     patient_split = {}
     for split in ("train", "val", "test"):
         frame = pd.read_csv(os.path.join(directory, f"{split}.csv"), dtype={"patient_id": str})
-        patient_split.update(dict.fromkeys(frame["patient_id"].astype(str), split))
-    return patient_split
-
-
-def assign_patient_splits(
-    patient_ids: Sequence[str],
-    *,
-    train_ratio: float,
-    validation_ratio: float,
-    test_ratio: float,
-    random_seed: int,
-) -> dict[str, str]:
-    """Assign each unique patient to exactly one deterministic split."""
-    if not math.isclose(train_ratio + validation_ratio + test_ratio, 1.0):
-        raise ValueError("Train, validation, and test ratios must sum to 1")
-    if min(train_ratio, validation_ratio, test_ratio) < 0:
-        raise ValueError("Split ratios must be non-negative")
-    unique_ids = np.array(sorted(set(patient_ids)), dtype=object)
-    np.random.default_rng(random_seed).shuffle(unique_ids)
-    train_end = int(len(unique_ids) * train_ratio)
-    validation_end = train_end + int(len(unique_ids) * validation_ratio)
-
-    patient_split: dict[str, str] = {}
-    for patient_id in unique_ids[:train_end]:
-        patient_split[str(patient_id)] = "train"
-    for patient_id in unique_ids[train_end:validation_end]:
-        patient_split[str(patient_id)] = "val"
-    for patient_id in unique_ids[validation_end:]:
-        patient_split[str(patient_id)] = "test"
+        for patient in frame["patient_id"]:
+            if pd.isna(patient) or patient in patient_split:
+                raise ValueError("Patient split contains an empty or duplicate identifier")
+            patient_split[patient] = split
     return patient_split
 
 
@@ -166,52 +130,61 @@ def write_sample_indexes(
     classification_samples: Sequence[dict[str, Any]],
     pretraining_samples: Sequence[dict[str, Any]],
     *,
-    sample_info_dir: str,
-    classification_index_dir: str,
-    pretraining_index_dir: str,
+    task_dir: str,
+    tasks: Sequence[str],
+    overwrite: bool,
 ) -> None:
-    """Atomically write shared sample metadata and task-specific CSV indexes."""
-    classification_frame = pd.DataFrame(classification_samples)
-    pretraining_frame = pd.DataFrame(pretraining_samples)
-    _write_csv(classification_frame, os.path.join(sample_info_dir, "sample_info_all.csv"))
-
+    """Write one classification CSV per task and one context CSV per split."""
+    classification = pd.DataFrame(classification_samples)
+    pretraining = pd.DataFrame(pretraining_samples)
+    files = {}
     for split in ("train", "val", "test"):
-        split_records = [record for record in classification_samples if record["split"] == split]
-        _write_json(split_records, os.path.join(sample_info_dir, f"sample_info_{split}.json"))
-        split_frame = classification_frame[classification_frame["split"] == split]
-        for task_name, task_frame in split_frame.groupby("task_name", sort=True):
-            _write_csv(task_frame, os.path.join(classification_index_dir, split, f"{task_name}.csv"))
-
-        pretraining_split = pretraining_frame[pretraining_frame["split"] == split]
-        _write_csv(pretraining_split, os.path.join(pretraining_index_dir, f"sample_info_{split}.csv"))
-        _write_json(
-            pretraining_split.to_dict(orient="records"),
-            os.path.join(pretraining_index_dir, f"sample_info_{split}.json"),
-        )
+        group = classification.loc[classification["split"].eq(split)]
+        for task in tasks:
+            files[os.path.join(task_dir, split, task + ".csv")] = group.loc[
+                group["task_name"].eq(task)
+            ]
+        files[os.path.join(task_dir, split, "pretraining.csv")] = pretraining.loc[
+            pretraining["split"].eq(split)
+        ]
+    for path in files:
+        if os.path.exists(path) and not overwrite:
+            raise FileExistsError(path)
+    for path, frame in files.items():
+        _write_csv(frame, path)
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Generate eICU sample indexes.")
-    parser.add_argument("--labeled-cohorts-path", required=True)
-    parser.add_argument("--patient-events-dir", required=True)
-    parser.add_argument("--sample-info-dir", required=True)
-    parser.add_argument("--classification-index-dir", required=True)
-    parser.add_argument("--pretraining-index-dir", required=True)
+    parser.add_argument("--config", default=DATA_CONFIGS["eicu"])
+    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--labeled-cohorts-path")
+    parser.add_argument("--patient-events-dir")
+    parser.add_argument("--classification-index-dir")
     parser.add_argument("--patient-split-dir")
     parser.add_argument("--tasks", type=_parse_tasks, default=default_tasks)
     parser.add_argument("--observation-hours", type=int, default=12)
     parser.add_argument("--gap-hours", type=int, default=12)
     parser.add_argument("--prediction-hours", type=int, default=24)
     parser.add_argument("--long-term-prediction-hours", type=int, default=336)
-    parser.add_argument("--train-ratio", type=float, default=0.7)
-    parser.add_argument("--validation-ratio", type=float, default=0.15)
-    parser.add_argument("--test-ratio", type=float, default=0.15)
-    parser.add_argument("--random-seed", type=int, default=42)
     return parser.parse_args(argv)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if None in (
+        args.labeled_cohorts_path,
+        args.patient_events_dir,
+        args.classification_index_dir,
+        args.patient_split_dir,
+    ):
+        paths = load_paths(args.config, "eicu")
+        args.labeled_cohorts_path = args.labeled_cohorts_path or os.path.join(
+            paths["work"], "labeled_cohorts.csv"
+        )
+        args.patient_events_dir = args.patient_events_dir or paths["timeline"]
+        args.classification_index_dir = args.classification_index_dir or paths["tasks"]
+        args.patient_split_dir = args.patient_split_dir or paths["splits"]
     labeled_cohorts = pd.read_csv(args.labeled_cohorts_path, low_memory=False)
     required_columns = {"patientunitstayid", "uniquepid"}
     missing_columns = sorted(required_columns - set(labeled_cohorts.columns))
@@ -242,22 +215,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if labeled_cohorts.empty:
         raise ValueError("No labeled cohort stays have generated patient events")
 
-    if args.patient_split_dir:
-        patient_split = load_patient_splits(args.patient_split_dir)
-        labeled_cohorts = labeled_cohorts[
-            labeled_cohorts["uniquepid"].astype(str).isin(patient_split)
-        ].copy()
-        active_stays = active_stays[
-            active_stays["patientunitstayid"].isin(labeled_cohorts["patientunitstayid"])
-        ].copy()
-    else:
-        patient_split = assign_patient_splits(
-            stay_index["uniquepid"].astype(str).tolist(),
-            train_ratio=args.train_ratio,
-            validation_ratio=args.validation_ratio,
-            test_ratio=args.test_ratio,
-            random_seed=args.random_seed,
-        )
+    patient_split = load_patient_splits(args.patient_split_dir)
+    labeled_cohorts = labeled_cohorts[
+        labeled_cohorts["uniquepid"].astype(str).isin(patient_split)
+    ].copy()
+    active_stays = active_stays[
+        active_stays["patientunitstayid"].isin(labeled_cohorts["patientunitstayid"])
+    ].copy()
     classification_samples = build_classification_samples(
         labeled_cohorts,
         args.tasks,
@@ -271,9 +235,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     write_sample_indexes(
         classification_samples,
         pretraining_samples,
-        sample_info_dir=args.sample_info_dir,
-        classification_index_dir=args.classification_index_dir,
-        pretraining_index_dir=args.pretraining_index_dir,
+        task_dir=args.classification_index_dir,
+        tasks=args.tasks,
+        overwrite=args.overwrite,
     )
 
     split_counts = Counter(sample["split"] for sample in pretraining_samples)

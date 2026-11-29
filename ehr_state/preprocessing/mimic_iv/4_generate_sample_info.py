@@ -1,4 +1,9 @@
-"""Generate task sample indexes from grouped MIMIC-IV patient Timelines."""
+"""Generate clinical outcome sample indexes in grouped Timeline block coordinates.
+
+Use context_ranges to select half-open block ranges, then apply prediction_time
+to individual events. Readmission additionally uses the half-open time window
+[input_start_time, prediction_time).
+"""
 
 from __future__ import annotations
 
@@ -13,16 +18,18 @@ import shutil
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from importlib import import_module
 from typing import Any
 
 import pandas as pd
 from tqdm.auto import tqdm
 
+from ehr_state.config import DATA_CONFIGS, load_paths
+from ehr_state.datasets.mimic_iv import event_mapping, task_info
 from ehr_state.datasets.mimic_iv.event_mapping import safe_read
-from ehr_state.datasets.mimic_iv.task_info import get_task_info
 
 logger = logging.getLogger(__name__)
 TIMELINE_FILES = import_module(
@@ -61,7 +68,14 @@ class PatientSource:
     path: str
 
 
-from ehr_state.utils import file_signature, glob_paths, read_text, unlink_if_exists, write_text
+def _file_signature(path: str) -> list[int]:
+    stat = os.stat(path)
+    return [stat.st_size, stat.st_mtime_ns]
+
+
+def _unlink_if_exists(path: str) -> None:
+    with suppress(FileNotFoundError):
+        os.unlink(path)
 
 
 def _clean_text(value: Any) -> str | None:
@@ -168,6 +182,20 @@ def _following_context_end(
     return context_end
 
 
+def _death_time(timeline: list[TimelineBlock]) -> datetime | None:
+    """Prefer a recorded in-hospital death time to the date-only patient field."""
+    admission_deaths = (
+        _parse_time(block["items"][0].get("deathtime"))
+        for block in timeline
+        if block["file_name"] == "admissions"
+    )
+    recorded = min((death for death in admission_deaths if death is not None), default=None)
+    if recorded is not None:
+        return recorded
+    # Midnight is the earliest possible death time when only the date is known.
+    return _parse_time(safe_read(timeline[0]["items"][0].get("dod"))) if timeline else None
+
+
 def _base_sample(
     subject_id: str,
     timeline: list[TimelineBlock],
@@ -176,8 +204,14 @@ def _base_sample(
     context_begin: int,
     context_end: int,
     target: Any,
+    *,
+    prediction_time: datetime | None = None,
+    context_ranges: list[tuple[int, int]] | None = None,
 ) -> SampleInfo:
     anchor = timeline[anchor_index]
+    cutoff = prediction_time or _parse_time(timeline[context_end - 1]["starttime"])
+    if cutoff is None:
+        raise ValueError("Sample input window has no prediction time")
     return {
         "subject_id": subject_id,
         "hadm_id": _identifier(anchor.get("hadm_id")),
@@ -185,6 +219,8 @@ def _base_sample(
         "event": str(anchor["file_name"]),
         "context_begin": context_begin,
         "context_end": context_end,
+        "context_ranges": json.dumps(context_ranges or [(context_begin, context_end)]),
+        "prediction_time": cutoff.isoformat(sep=" "),
         "target": target,
     }
 
@@ -194,6 +230,7 @@ def _ed_risk_samples(
     subject_id: str,
     anchor_index: int,
     timeline: list[TimelineBlock],
+    death_time: datetime | None,
 ) -> list[SampleInfo]:
     anchor = timeline[anchor_index]
     admission_id = _identifier(anchor.get("hadm_id"))
@@ -228,16 +265,8 @@ def _ed_risk_samples(
     if context_end is None:
         return []
 
-    patient_death_time = safe_read(timeline[0]["items"][0].get("dod"))
     targets = {
         "ED_Hospitalization": "yes" if admission_event is not None else "no",
-        "ED_Inpatient_Mortality": (
-            "yes"
-            if patient_death_time
-            and same_admission_last_time
-            and not _is_before(same_admission_last_time, patient_death_time)
-            else "no"
-        ),
         "ED_ICU_Tranfer_12hour": (
             "yes"
             if icu_event is not None and _hours_between(ed_outtime, icu_event.get("starttime")) < 12
@@ -250,11 +279,17 @@ def _ed_risk_samples(
             else "no"
         ),
     }
-    targets["ED_Critical_Outcomes"] = (
-        "yes"
-        if targets["ED_ICU_Tranfer_12hour"] == "yes" or targets["ED_Inpatient_Mortality"] == "yes"
-        else "no"
-    )
+    cutoff = timeline[context_end]["starttime"]
+    if _hours_between(cutoff, death_time) > 0:
+        inpatient_death = (
+            death_time is not None
+            and same_admission_last_time is not None
+            and not _is_before(same_admission_last_time, death_time)
+        )
+        targets["ED_Inpatient_Mortality"] = "yes" if inpatient_death else "no"
+        targets["ED_Critical_Outcomes"] = (
+            "yes" if inpatient_death or targets["ED_ICU_Tranfer_12hour"] == "yes" else "no"
+        )
     return [
         _base_sample(
             subject_id,
@@ -275,6 +310,7 @@ def _admission_risk_samples(
     subject_id: str,
     anchor_index: int,
     timeline: list[TimelineBlock],
+    death_time: datetime | None,
 ) -> list[SampleInfo]:
     anchor = timeline[anchor_index]
     admission_time = anchor["items"][0].get("admittime")
@@ -300,7 +336,8 @@ def _admission_risk_samples(
         return samples
 
     targets: dict[str, str] = {}
-    if _is_before(timeline[context_end].get("starttime"), discharge_time):
+    cutoff = timeline[context_end]["starttime"]
+    if _is_before(cutoff, discharge_time):
         targets["LengthOfStay_3day"] = (
             "yes" if _hours_between(admission_time, discharge_time) > 72 else "no"
         )
@@ -308,10 +345,10 @@ def _admission_risk_samples(
             "yes" if _hours_between(admission_time, discharge_time) > 168 else "no"
         )
 
-    patient_death_time = safe_read(timeline[0]["items"][0].get("dod"))
-    targets["Inpatient_Mortality"] = (
-        "yes" if patient_death_time and not _is_before(discharge_time, patient_death_time) else "no"
-    )
+    if _hours_between(cutoff, death_time) > 0:
+        targets["Inpatient_Mortality"] = (
+            "yes" if death_time is not None and not _is_before(discharge_time, death_time) else "no"
+        )
     samples.extend(
         _base_sample(
             subject_id,
@@ -341,26 +378,26 @@ def _readmission_samples(
         return []
 
     admission_id = _identifier(timeline[admission_index].get("hadm_id"))
-    context_end = admission_index
+    input_start = parsed_discharge_time - timedelta(hours=24)
+    context_ranges: list[tuple[int, int]] = []
     for event_index in range(admission_index, len(timeline)):
-        event_time = _parse_time(timeline[event_index].get("starttime"))
-        if event_time is None:
-            continue
-        if event_time > parsed_discharge_time:
-            break
-        context_end = event_index
-
-    context_begin = None
-    for event_index in range(admission_index, context_end + 1):
         event = timeline[event_index]
-        event_time = _parse_time(event.get("endtime") or event.get("starttime"))
-        if event_time is None or _identifier(event.get("hadm_id")) != admission_id:
+        event_start = _parse_time(event.get("starttime"))
+        if event_start is None:
             continue
-        hours_before_discharge = _hours_between(event_time, parsed_discharge_time)
-        if 0 <= hours_before_discharge < 24:
-            context_begin = event_index
+        if event_start >= parsed_discharge_time:
             break
-    if context_begin is None:
+        if _identifier(event.get("hadm_id")) != admission_id:
+            continue
+        event_end = _parse_time(event.get("endtime")) or event_start
+        if event_end < input_start:
+            continue
+        if context_ranges and context_ranges[-1][1] == event_index:
+            start, _ = context_ranges[-1]
+            context_ranges[-1] = (start, event_index + 1)
+        else:
+            context_ranges.append((event_index, event_index + 1))
+    if not context_ranges:
         return []
 
     next_admission = next(
@@ -389,11 +426,13 @@ def _readmission_samples(
             timeline,
             admission_index,
             task_name,
-            context_begin,
-            context_end + 1,
+            context_ranges[0][0],
+            context_ranges[-1][1],
             "yes" if readmission_gap < days * 24 else "no",
+            prediction_time=parsed_discharge_time,
+            context_ranges=context_ranges,
         )
-        sample["prediction_time"] = str(discharge_time)
+        sample["input_start_time"] = input_start.isoformat(sep=" ")
         sample["anchor_event_id"] = admission_index
         samples.append(sample)
     return samples
@@ -404,6 +443,7 @@ def _icu_risk_samples(
     subject_id: str,
     anchor_index: int,
     timeline: list[TimelineBlock],
+    death_time: datetime | None,
 ) -> list[SampleInfo]:
     anchor = timeline[anchor_index]
     admission_id = _identifier(anchor.get("hadm_id"))
@@ -429,16 +469,11 @@ def _icu_risk_samples(
     if context_end is None:
         return []
 
-    context_end_time = timeline[context_end].get("starttime")
-    patient_death_time = safe_read(timeline[0]["items"][0].get("dod"))
+    death_hours = _hours_between(timeline[context_end]["starttime"], death_time)
     targets = {
-        f"ICU_Mortality_{days}day": (
-            "yes"
-            if patient_death_time
-            and _hours_between(context_end_time, patient_death_time) < days * 24
-            else "no"
-        )
+        f"ICU_Mortality_{days}day": "yes" if death_hours < days * 24 else "no"
         for days in (1, 2, 3, 7, 14)
+        if death_hours > 0
     }
     targets.update(
         {
@@ -467,6 +502,7 @@ def _risk_samples(
     subject_id: str,
     anchor_index: int,
     timeline: list[TimelineBlock],
+    death_time: datetime | None,
 ) -> list[SampleInfo]:
     if not task_names:
         return []
@@ -474,11 +510,13 @@ def _risk_samples(
     selected_tasks = set(task_names)
     event_type = timeline[anchor_index]["file_name"]
     if event_type == "edstays":
-        return _ed_risk_samples(selected_tasks, subject_id, anchor_index, timeline)
+        return _ed_risk_samples(selected_tasks, subject_id, anchor_index, timeline, death_time)
     if event_type == "admissions":
-        return _admission_risk_samples(selected_tasks, subject_id, anchor_index, timeline)
+        return _admission_risk_samples(
+            selected_tasks, subject_id, anchor_index, timeline, death_time
+        )
     if event_type == "icustays":
-        return _icu_risk_samples(selected_tasks, subject_id, anchor_index, timeline)
+        return _icu_risk_samples(selected_tasks, subject_id, anchor_index, timeline, death_time)
     raise ValueError(f"Unsupported risk-prediction anchor event: {event_type!r}")
 
 
@@ -511,7 +549,7 @@ def _build_event_tasks(task_names: Sequence[str], task_metadata: TaskMetadata) -
 
 
 def _build_runtime(config: GenerationConfig) -> RuntimeContext:
-    task_metadata = get_task_info()
+    task_metadata = task_info.get_task_info()
     event_tasks = _build_event_tasks(config.task_names, task_metadata)
     return RuntimeContext(event_tasks=event_tasks)
 
@@ -520,6 +558,7 @@ def _patient_samples(source: PatientSource, context: RuntimeContext) -> list[Sam
     try:
         timeline = _read_timeline(source.path)
         subject_id = _subject_id(timeline, source.subject_id)
+        death_time = _death_time(timeline)
         samples = []
         admission_indices: list[int] = []
         for anchor_index, block in enumerate(timeline):
@@ -536,6 +575,7 @@ def _patient_samples(source: PatientSource, context: RuntimeContext) -> list[Sam
                 subject_id,
                 anchor_index,
                 timeline,
+                death_time,
             )
 
             for sample in event_samples:
@@ -554,8 +594,14 @@ def _load_patient_sources(config: GenerationConfig) -> list[PatientSource]:
         raise FileNotFoundError(f"Patient Timeline directory not found: {config.timeline_dir}")
 
     if config.patient_ids_path is None:
-        paths = sorted(glob_paths(config.timeline_dir, "*.parquet"))
-        sources = [PatientSource(os.path.splitext(os.path.basename(path))[0], path) for path in paths]
+        paths = sorted(
+            os.path.join(config.timeline_dir, name)
+            for name in os.listdir(config.timeline_dir)
+            if name.endswith(".parquet")
+        )
+        sources = [
+            PatientSource(os.path.splitext(os.path.basename(path))[0], path) for path in paths
+        ]
     else:
         frame = pd.read_csv(config.patient_ids_path, dtype={"subject_id": str})
         if "subject_id" not in frame.columns:
@@ -581,8 +627,13 @@ def _load_patient_sources(config: GenerationConfig) -> list[PatientSource]:
 
 def _input_signature(config: GenerationConfig, sources: Sequence[PatientSource]) -> dict:
     return {
-        "sources": {str(os.path.relpath(s.path, config.timeline_dir)): file_signature(s.path) for s in sources},
-        "builder": file_signature(__file__),
+        "sources": {
+            str(os.path.relpath(s.path, config.timeline_dir)): _file_signature(s.path)
+            for s in sources
+        },
+        "builder": _file_signature(__file__),
+        "task_registry": _file_signature(task_info.__file__),
+        "event_mapping": _file_signature(event_mapping.__file__),
         "tasks": list(config.task_names),
     }
 
@@ -590,15 +641,17 @@ def _input_signature(config: GenerationConfig, sources: Sequence[PatientSource])
 def _atomic_write_json(payload: dict[str, Any], path: str) -> None:
     temporary_path = os.fspath(path) + ".tmp"
     try:
-        write_text(temporary_path, json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+        with open(temporary_path, "w", encoding="utf-8") as file:
+            json.dump(payload, file, indent=2, sort_keys=True)
         shutil.copyfile(temporary_path, path)
     finally:
-        unlink_if_exists(temporary_path)
+        _unlink_if_exists(temporary_path)
 
 
 def _read_json(path: str) -> dict[str, Any]:
     try:
-        payload = json.loads(read_text(path, encoding="utf-8"))
+        with open(path, encoding="utf-8") as file:
+            payload = json.load(file)
     except json.JSONDecodeError as error:
         raise ValueError(f"Invalid JSON file: {path}") from error
     if not isinstance(payload, dict):
@@ -627,13 +680,15 @@ def _prepare_run(
     parts_dir = os.path.join(config.output_dir, ".sample_info_parts")
     parts_manifest_path = os.path.join(parts_dir, "manifest.json")
     completion_path = os.path.join(config.output_dir, "sample_info_complete.json")
-    output_paths = [os.path.join(config.output_dir, f"{task_name}.csv") for task_name in config.task_names]
+    output_paths = [
+        os.path.join(config.output_dir, f"{task_name}.csv") for task_name in config.task_names
+    ]
 
     if config.overwrite:
         shutil.rmtree(parts_dir, ignore_errors=True)
-        unlink_if_exists(completion_path)
+        _unlink_if_exists(completion_path)
         for path in output_paths:
-            unlink_if_exists(path)
+            _unlink_if_exists(path)
     elif os.path.isfile(completion_path):
         completion = _read_json(completion_path)
         if completion.get("run") == manifest and all(os.path.isfile(path) for path in output_paths):
@@ -665,7 +720,7 @@ def _prepare_run(
 
 
 def _write_part(samples: Iterable[SampleInfo], path: str) -> None:
-    temporary_path = (os.path.splitext(path)[0] + ".tmp")
+    temporary_path = os.path.splitext(path)[0] + ".tmp"
     try:
         with open(temporary_path, "w", encoding="utf-8") as file:
             for sample in samples:
@@ -673,7 +728,7 @@ def _write_part(samples: Iterable[SampleInfo], path: str) -> None:
                 file.write("\n")
         shutil.copyfile(temporary_path, path)
     finally:
-        unlink_if_exists(temporary_path)
+        _unlink_if_exists(temporary_path)
 
 
 def _generate_parts(
@@ -687,7 +742,8 @@ def _generate_parts(
         for start in range(0, len(sources), config.batch_size)
     ]
     part_paths = [
-        os.path.join(parts_dir, f"part_{batch_index:06d}.jsonl") for batch_index in range(len(batches))
+        os.path.join(parts_dir, f"part_{batch_index:06d}.jsonl")
+        for batch_index in range(len(batches))
     ]
 
     with (
@@ -769,6 +825,8 @@ def _ordered_columns(columns: set[str]) -> list[str]:
         "event",
         "context_begin",
         "context_end",
+        "context_ranges",
+        "prediction_time",
         "target",
         "target_weight",
     ]
@@ -782,10 +840,12 @@ def _write_task_outputs(
     task_columns: dict[str, set[str]],
 ) -> None:
     temporary_paths = {
-        task_name: os.path.join(config.output_dir, f".{task_name}.csv.tmp") for task_name in config.task_names
+        task_name: os.path.join(config.output_dir, f".{task_name}.csv.tmp")
+        for task_name in config.task_names
     }
     final_paths = {
-        task_name: os.path.join(config.output_dir, f"{task_name}.csv") for task_name in config.task_names
+        task_name: os.path.join(config.output_dir, f"{task_name}.csv")
+        for task_name in config.task_names
     }
     files: dict[str, Any] = {}
     writers: dict[str, csv.DictWriter] = {}
@@ -811,7 +871,7 @@ def _write_task_outputs(
         for file in files.values():
             file.close()
         for path in temporary_paths.values():
-            unlink_if_exists(path)
+            _unlink_if_exists(path)
         raise
     else:
         for file in files.values():
@@ -851,16 +911,27 @@ def _parse_task_names(value: str) -> tuple[str, ...]:
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Generate MIMIC-IV task indexes from grouped patient Timelines."
+        description="Generate clinical outcome indexes with grouped MIMIC-IV Timeline block ranges."
     )
-    parser.add_argument("--timeline-dir", required=True, help="Directory containing one grouped Timeline Parquet file per patient.")
-    parser.add_argument("--output-dir", required=True, help="Directory for per-task sample-information CSV files.")
-    parser.add_argument("--patient-ids-path", help="Optional CSV containing the subject_id patients to process.")
+    parser.add_argument(
+        "--timeline-dir",
+        help="Directory containing one grouped Timeline Parquet file per patient.",
+    )
+    parser.add_argument("--output-dir", help="Directory for per-task sample-information CSV files.")
+    parser.add_argument(
+        "--patient-ids-path", help="Optional CSV containing the subject_id patients to process."
+    )
     parser.add_argument("--tasks", type=_parse_task_names, required=True)
     parser.add_argument("--num-workers", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=500)
     parser.add_argument("--overwrite", action="store_true")
-    return parser.parse_args(argv)
+    parser.add_argument("--config", default=DATA_CONFIGS["mimic_iv"])
+    args = parser.parse_args(argv)
+    if args.timeline_dir is None or args.output_dir is None:
+        paths = load_paths(args.config, "mimic_iv")
+        args.timeline_dir = args.timeline_dir or paths["timeline"]
+        args.output_dir = args.output_dir or os.path.join(paths["work"], "task_samples")
+    return args
 
 
 def _config_from_args(args: argparse.Namespace) -> GenerationConfig:

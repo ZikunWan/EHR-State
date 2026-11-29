@@ -18,9 +18,9 @@ import torch.nn.functional as functional
 from tqdm import tqdm
 from transformers import AutoModel, AutoTokenizer, PreTrainedModel, PreTrainedTokenizerBase
 
+from ehr_state.config import DATA_CONFIGS, load_paths
 from ehr_state.datasets.mimic_iv.dataset import build_timeline_rows, read_patient_timeline
 from ehr_state.datasets.mimic_iv.event_mapping import MIMICIVStringConvertor
-from ehr_state.utils import glob_paths
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +93,11 @@ def _file_signature(path: str) -> dict[str, Any]:
 def _list_patient_paths(timeline_dir: str) -> list[str]:
     if not os.path.isdir(timeline_dir):
         raise FileNotFoundError(f"Patient Timeline directory not found: {timeline_dir}")
-    patient_paths = sorted(glob_paths(timeline_dir, "*.parquet"))
+    patient_paths = sorted(
+        os.path.join(timeline_dir, name)
+        for name in os.listdir(timeline_dir)
+        if name.endswith(".parquet")
+    )
     if not patient_paths:
         raise ValueError(f"No patient parquet files found in {timeline_dir}")
     return patient_paths
@@ -513,10 +517,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "and unit used by MIMIC-IV patient Timelines."
         )
     )
-    parser.add_argument("--timeline-dir", required=True, help="Directory containing one preprocessed patient Timeline parquet per patient.")
-    parser.add_argument("--source-data-dir", required=True, help="MIMIC-IV root containing the hosp and icu mapping tables.")
-    parser.add_argument("--catalog-path", required=True, help="Current MIMIC-IV catalog CSV containing description and unit columns.")
-    parser.add_argument("--output-path", required=True, help="Destination .pt file for the compatible text-to-embedding mapping.")
+    parser.add_argument(
+        "--timeline-dir",
+        help="Directory containing one preprocessed patient Timeline parquet per patient.",
+    )
+    parser.add_argument(
+        "--source-data-dir",
+        help="MIMIC-IV root containing the hosp and icu mapping tables.",
+    )
+    parser.add_argument(
+        "--catalog-path",
+        help="Current MIMIC-IV catalog CSV containing description and unit columns.",
+    )
+    parser.add_argument(
+        "--output-path",
+        help="Destination .pt file for the compatible text-to-embedding mapping.",
+    )
     parser.add_argument(
         "--model-name-or-path",
         default="FremyCompany/BioLORD-2023",
@@ -562,7 +578,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Replace the final output and incompatible checkpoints.",
     )
-    return parser.parse_args(argv)
+    parser.add_argument("--config", default=DATA_CONFIGS["mimic_iv"])
+    args = parser.parse_args(argv)
+    if None in (args.timeline_dir, args.source_data_dir, args.catalog_path, args.output_path):
+        paths = load_paths(args.config, "mimic_iv")
+        args.timeline_dir = args.timeline_dir or paths["timeline"]
+        args.source_data_dir = args.source_data_dir or paths["raw"]
+        args.catalog_path = args.catalog_path or paths["catalog_csv"]
+        args.output_path = args.output_path or paths["text_embeddings"]
+    return args
 
 
 def _validate_args(args: argparse.Namespace) -> None:
@@ -589,7 +613,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     source_data_dir = os.path.realpath(os.path.expanduser(args.source_data_dir))
     catalog_path = os.path.realpath(os.path.expanduser(args.catalog_path))
     output_path = os.path.realpath(os.path.expanduser(args.output_path))
-    work_dir = (os.path.splitext(output_path)[0] + ".work")
+    work_dir = os.path.splitext(output_path)[0] + ".work"
 
     if os.path.exists(output_path):
         if not args.overwrite:

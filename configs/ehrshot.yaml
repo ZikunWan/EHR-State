@@ -1,0 +1,13 @@
+# EHRSHOT retains the original 14 tasks.
+ehrshot:
+  raw: ../input/origin/{EHRSHOT_RAW_DIR}/ehrshot.csv  # Raw event CSV.
+  labels: ../input/origin/{EHRSHOT_RAW_DIR}/labels  # Original <task>/labeled_patients.csv files.
+  timeline: ../input/cache/transfer/ehrshot/timeline
+  splits: ../input/metadata/splits/ehrshot
+  tasks: ../input/metadata/tasks/ehrshot
+  code_mapping: ../input/metadata/ehrshot/code_2_description.json
+  text_embeddings: ../input/cache/transfer/ehrshot/text_embeddings.pt
+  text_inventory: ../input/cache/transfer/ehrshot/unique_texts_harvested.pkl
+  ntp_adapter: ../input/cache/training/joint/adapter/adapter.pt
+  downstream: ../input/cache/transfer/ehrshot/clinical
+  hours_cache: ../input/cache/transfer/ehrshot/.work/hours

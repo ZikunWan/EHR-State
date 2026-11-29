@@ -4,6 +4,8 @@ import os
 import numpy as np
 import pandas as pd
 
+from ehr_state.config import DATA_CONFIGS, load_paths
+
 RISK_TASKS = [
     "ED_Hospitalization",
     "ED_Inpatient_Mortality",
@@ -32,14 +34,28 @@ def parse_args():
     )
     parser.add_argument("--patients_path", default=None)
     parser.add_argument("--ehr_dir", default=None)
-    parser.add_argument("--task_index_all_dir", required=True)
-    parser.add_argument("--patient_output_dir", required=True)
-    parser.add_argument("--task_index_output_dir", required=True)
+    parser.add_argument("--task_index_all_dir")
+    parser.add_argument("--patient_output_dir")
+    parser.add_argument("--task_index_output_dir")
     parser.add_argument("--train_ratio", type=float, default=0.8)
     parser.add_argument("--val_ratio", type=float, default=0.1)
     parser.add_argument("--test_ratio", type=float, default=0.1)
     parser.add_argument("--random_seed", type=int, default=42)
-    return parser.parse_args()
+    parser.add_argument("--config", default=DATA_CONFIGS["mimic_iv"])
+    args = parser.parse_args()
+    if (args.patients_path is None and args.ehr_dir is None) or None in (
+        args.task_index_all_dir,
+        args.patient_output_dir,
+        args.task_index_output_dir,
+    ):
+        paths = load_paths(args.config, "mimic_iv")
+        args.ehr_dir = args.ehr_dir or paths["timeline"]
+        args.task_index_all_dir = args.task_index_all_dir or os.path.join(
+            paths["work"], "task_samples"
+        )
+        args.patient_output_dir = args.patient_output_dir or paths["splits"]
+        args.task_index_output_dir = args.task_index_output_dir or paths["tasks"]
+    return args
 
 
 def is_positive(value):

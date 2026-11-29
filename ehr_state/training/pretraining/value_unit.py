@@ -32,19 +32,23 @@ class ValueUnitDataset(Dataset):
         self.groups_per_family = int(groups_per_family)
         self.seed = int(seed)
         self.epoch = 0
-        self.finite = bool(records and 'rows' in records[0])
+        self.finite = bool(records and "rows" in records[0])
         self.items = records if self.finite else None
         if self.finite:
             for item in records:
-                rows = item['rows']
-                quantities = {int(r['quantity_id']) for r in rows}
-                if (len(rows) != self.quantities_per_family*self.renderings_per_quantity
-                        or len(quantities) != self.quantities_per_family
-                        or {int(r['family_id']) for r in rows} != {int(item['family_id'])}
-                        or any(sum(r['quantity_id']==q for r in rows) != self.renderings_per_quantity
-                               for q in quantities)):
-                    raise ValueError('Invalid finite VU item shape')
-            records = [row for item in records for row in item['rows']]
+                rows = item["rows"]
+                quantities = {int(r["quantity_id"]) for r in rows}
+                if (
+                    len(rows) != self.quantities_per_family * self.renderings_per_quantity
+                    or len(quantities) != self.quantities_per_family
+                    or {int(r["family_id"]) for r in rows} != {int(item["family_id"])}
+                    or any(
+                        sum(r["quantity_id"] == q for r in rows) != self.renderings_per_quantity
+                        for q in quantities
+                    )
+                ):
+                    raise ValueError("Invalid finite VU item shape")
+            records = [row for item in records for row in item["rows"]]
         grouped: dict[int, dict[int, list[dict]]] = {}
         required = {
             "family_id",
@@ -58,7 +62,9 @@ class ValueUnitDataset(Dataset):
             missing = required - row.keys()
             if missing:
                 raise KeyError(f"VU record is missing fields: {sorted(missing)}")
-            if not math.isfinite(float(row["raw_value"])) or not math.isfinite(float(row["reference_value"])):
+            if not math.isfinite(float(row["raw_value"])) or not math.isfinite(
+                float(row["reference_value"])
+            ):
                 raise ValueError("VU values must be finite")
             if float(row["reference_value"]) <= 0:
                 raise ValueError("VU reference values must be positive for log-distance targets")
@@ -67,11 +73,18 @@ class ValueUnitDataset(Dataset):
             ).append(row)
         for quantities in grouped.values():
             for rows in quantities.values():
-                if len({(int(r['item_id']),int(r['unit_id'])) for r in rows}) != len(rows):
-                    raise ValueError('Duplicate Code/unit rendering of a VU quantity')
-                if not all(math.isclose(float(r['reference_value']),float(rows[0]['reference_value']),
-                                        rel_tol=1e-9,abs_tol=0) for r in rows):
-                    raise ValueError('VU quantity renderings have different reference values')
+                if len({(int(r["item_id"]), int(r["unit_id"])) for r in rows}) != len(rows):
+                    raise ValueError("Duplicate Code/unit rendering of a VU quantity")
+                if not all(
+                    math.isclose(
+                        float(r["reference_value"]),
+                        float(rows[0]["reference_value"]),
+                        rel_tol=1e-9,
+                        abs_tol=0,
+                    )
+                    for r in rows
+                ):
+                    raise ValueError("VU quantity renderings have different reference values")
         self.families = {
             family: {
                 quantity: rows
@@ -108,15 +121,15 @@ class ValueUnitDataset(Dataset):
             candidates = self.families[family_id][quantity_id]
             by_item = {}
             for row in candidates:
-                by_item.setdefault(int(row['item_id']),[]).append(row)
-            if len(by_item)>=2:
+                by_item.setdefault(int(row["item_id"]), []).append(row)
+            if len(by_item) >= 2:
                 # Spend the existing two-rendering budget on cross-Code supervision.
-                items = rng.sample(sorted(by_item),2)
+                items = rng.sample(sorted(by_item), 2)
                 renderings = [rng.choice(by_item[item]) for item in items]
                 remaining = [r for r in candidates if r not in renderings]
-                renderings.extend(rng.sample(remaining,self.renderings_per_quantity-2))
+                renderings.extend(rng.sample(remaining, self.renderings_per_quantity - 2))
             else:
-                renderings = rng.sample(candidates,self.renderings_per_quantity)
+                renderings = rng.sample(candidates, self.renderings_per_quantity)
             rows.extend(renderings)
         return {"rows": rows}
 
