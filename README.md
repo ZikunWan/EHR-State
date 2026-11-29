@@ -40,53 +40,27 @@ This example shows two events before encoding. Each position across the five ali
 
 ## Preprocess
 
-### Dataset configuration
-
 ```bash
+# Configure dataset paths and fixed splits
 vi configs/mimic.yaml configs/eicu.yaml configs/ehrshot.yaml configs/pds.yaml
-```
 
-### MIMIC-IV
-
-```bash
+# MIMIC-IV and eICU timelines
 bash scripts/preprocess.sh mimic_iv
-```
-
-### eICU
-
-```bash
 bash scripts/preprocess.sh eicu
-```
 
-### Joint adapter
-
-```bash
+# Joint adapter
 bash scripts/preprocess.sh joint
-```
 
-### MIMIC-IV clinical and laboratory caches
-
-```bash
+# Clinical and laboratory caches
 bash scripts/preprocess.sh mimic_iv_clinical
-bash scripts/preprocess.sh laboratory
-```
-
-### eICU clinical cache
-
-```bash
 bash scripts/preprocess.sh eicu_clinical
-```
+bash scripts/preprocess.sh laboratory
 
-### BioLORD and EHRSHOT
-
-```bash
+# BioLORD and EHRSHOT
 bash scripts/preprocess.sh biolord
 bash scripts/preprocess.sh ehrshot
-```
 
-### PDS
-
-```bash
+# PDS from SAS tables
 python -m pip install -e '.[pds]'
 bash scripts/preprocess.sh pds --from-sas
 ```
