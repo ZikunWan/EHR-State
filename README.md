@@ -1,5 +1,8 @@
 # EHR-State
 
+[![License: CC BY-SA 4.0](https://img.shields.io/badge/License-CC%20BY--SA%204.0-yellow.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](pyproject.toml)
+
 EHR-State learns patient representations from longitudinal, structured electronic health records. It uses patient age as the time axis and represents clinical concepts alongside their numeric values and units. On MIMIC-IV and eICU, the encoder learns to predict the next event and its timing, rank future measurements across patients, and align equivalent measurements reported in compatible units.
 
 Supervised post-training aligns patient representations with fixed embeddings of clinical outcomes and laboratory labels. We evaluate the frozen encoder with linear probes on MIMIC-IV, eICU, EHRSHOT, and nine oncology trials from Project Data Sphere.
@@ -129,7 +132,7 @@ For a repeat run, choose a fresh directory with `--output`.
 
 ## License
 
-License terms are pending.
+The source code is licensed under [Creative Commons Attribution-ShareAlike 4.0 International](LICENSE).
 
 ## Cite us
 
