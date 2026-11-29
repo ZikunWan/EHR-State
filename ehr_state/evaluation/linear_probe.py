@@ -102,8 +102,12 @@ def evaluate_task(
         raise FileExistsError(f"Evaluation output already exists at {output}")
     paths = load_paths(args.config, "evaluation")
     checkpoint = load_paths(args.config, "model")["checkpoint"]
-    with open(paths["checkpoint_components"], encoding="utf-8") as handle:
-        source = json.load(handle)
+    assets = paths.get("checkpoint_assets")
+    if assets is None:
+        with open(paths["checkpoint_components"], encoding="utf-8") as handle:
+            source = json.load(handle)
+    else:
+        source = torch.load(assets, map_location="cpu", weights_only=True)
 
     def open_split(split: str) -> EncodedTaskDataset:
         dataset = dataset_for(split)
@@ -139,7 +143,11 @@ def evaluate_task(
         "readout": model.config.dim,
         "max_events": args.max_events,
         "checkpoint_sha256": _sha256(checkpoint),
-        "checkpoint_components_sha256": _sha256(paths["checkpoint_components"]),
+        **(
+            {"checkpoint_assets_sha256": _sha256(assets)}
+            if assets is not None
+            else {"checkpoint_components_sha256": _sha256(paths["checkpoint_components"])}
+        ),
         "component_bank_sha256": _sha256(args.component_bank) if args.component_bank else None,
     }
 

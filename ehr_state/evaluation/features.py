@@ -15,7 +15,12 @@ from ehr_state.models.precomputed_embedding_adapter import (
     union_components,
     validate_label_projection_checkpoint,
 )
-from ehr_state.utils.checkpoint import load_checkpoint_weights, load_model_config
+from ehr_state.utils.checkpoint import (
+    NUMERIC_FEATURE_KEYS,
+    component_metadata_sha256,
+    load_checkpoint_weights,
+    load_model_config,
+)
 
 COMPONENT_FIELDS = ("item_ids", "unit_ids", "value_text_ids")
 INPUT_DTYPES = {
@@ -33,13 +38,28 @@ def load_encoder(
     *,
     paths: str = EVAL_CONFIG,
 ) -> tuple[PrecomputedEmbeddingAdapter, np.ndarray]:
-    """Load the native checkpoint and align dataset component IDs by vocabulary name."""
+    """Load the encoder and align dataset component IDs by vocabulary name."""
     values = load_model_config(checkpoint, paths=paths)
     weights = load_checkpoint_weights(checkpoint, paths=paths)
-    validate_label_projection_checkpoint(values, weights)
-    if values["label_projection"] != FIXED_BIOLORD:
-        raise ValueError("Expected a fixed-BioLORD checkpoint with both readouts")
-    source_matrix = weights["component_embedding.weight"]
+    expected_metadata = values.pop("component_metadata_sha256", None)
+    if expected_metadata is None:
+        validate_label_projection_checkpoint(values, weights)
+        if values["label_projection"] != FIXED_BIOLORD:
+            raise ValueError("Expected a fixed-BioLORD checkpoint")
+        source_matrix = weights["component_embedding.weight"]
+    else:
+        if component_metadata_sha256(source) != expected_metadata:
+            raise ValueError("Local component metadata does not match the exported encoder")
+        if "embedding_matrix" not in source:
+            raise ValueError("The exported encoder requires a local component embedding matrix")
+        source_matrix = source["embedding_matrix"]
+        values["numeric_feature_keys"] = source["numeric_feature_keys"]
+        weights[NUMERIC_FEATURE_KEYS] = torch.as_tensor(
+            source["numeric_feature_keys"], dtype=torch.long
+        )
+        weights["component_embedding.weight"] = source_matrix
+    if source_matrix.ndim != 2 or source_matrix.shape[1] != values["text_dim"]:
+        raise ValueError("Component embeddings do not match the encoder text dimension")
     if source["component_vocab_size"] != len(source_matrix):
         raise ValueError("Checkpoint vocabulary size differs from its embedding matrix")
     if source["numeric_feature_keys"] != values["numeric_feature_keys"]:

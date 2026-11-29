@@ -15,6 +15,10 @@ from ehr_state.datasets.mimic_iv.dataset import (
     IndexedTimelineWindows,
     ParquetSequenceStore,
 )
+from ehr_state.models.precomputed_embedding_adapter import (
+    supervised_component_metadata,
+    union_components,
+)
 from ehr_state.training.pretraining.value_ranking import ContinuousRankingDataset
 from ehr_state.training.pretraining.value_unit_cache import (
     build_cache as build_value_unit,
@@ -22,6 +26,7 @@ from ehr_state.training.pretraining.value_unit_cache import (
 from ehr_state.utils.input_text import (
     EMBEDDING_FORMAT,
     _validate_standard_texts,
+    load_standard_embeddings,
     standard_descriptions,
 )
 
@@ -70,6 +75,33 @@ def build_standard_codes(adapter: str, output: str, assets: dict[str, str], devi
             "descriptions": descriptions,
             "embedding_matrix": matrix,
             "report": {"format": EMBEDDING_FORMAT, "adapter_signature": before},
+        },
+    )
+
+
+def build_encoder_assets(
+    joint_adapter: str,
+    native_adapter: str,
+    joint_vectors: str,
+    native_vectors: str,
+    output: str,
+) -> None:
+    """Build the frozen asset bank in the same ID order used by post-training."""
+    joint_file = os.path.join(joint_adapter, "adapter.pt")
+    native_file = os.path.join(native_adapter, "adapter.pt")
+    joint = torch.load(joint_file, map_location="cpu", weights_only=False)["metadata"]
+    native = torch.load(native_file, map_location="cpu", weights_only=False)["metadata"]
+    joint_matrix = load_standard_embeddings(joint_vectors, joint_file, joint)
+    native_matrix = load_standard_embeddings(native_vectors, native_file, native)
+    _, matrix, _ = union_components(joint, native, native_matrix, joint_matrix)
+    metadata = supervised_component_metadata(joint, native, len(matrix))
+    write_cache(
+        output,
+        {
+            "component_vocab": metadata["component_vocab"],
+            "component_vocab_size": metadata["component_vocab_size"],
+            "numeric_feature_keys": metadata["numeric_feature_keys"],
+            "embedding_matrix": matrix.to(torch.bfloat16),
         },
     )
 
@@ -148,6 +180,7 @@ def main(argv: list[str] | None = None) -> int:
         choices=(
             "joint-standard-codes",
             "mimic-standard-codes",
+            "encoder-assets",
             "value-ranking",
             "value-unit",
             "joint-windows",
@@ -176,6 +209,17 @@ def main(argv: list[str] | None = None) -> int:
                 post["standard_code_embeddings"],
                 assets,
                 args.device,
+            )
+        case "encoder-assets":
+            output = resolve_paths(args.config, {"encoder_assets": config["encoder_assets"]})[
+                "encoder_assets"
+            ]
+            build_encoder_assets(
+                pretraining["sequence_cache"],
+                post["native_sequence_cache"],
+                pretraining["component_embedding_cache"],
+                post["standard_code_embeddings"],
+                output,
             )
         case "value-ranking":
             build_ranking(

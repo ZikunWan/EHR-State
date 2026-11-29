@@ -7,6 +7,7 @@ Usage: bash scripts/train.sh STAGE [OPTIONS]
 
   prepare-pretraining    Build pretraining caches with --config and --device overrides.
   prepare-post-training  Build post-training caches with --config and --device overrides.
+  prepare-encoder-assets Assemble the local encoder assets from both standard-code caches.
   pretraining            Run pretraining with DeepSpeed.
   post-training          Run post-training with DeepSpeed.
 
@@ -29,6 +30,9 @@ case "$stage" in
         python -m ehr_state.training.prepare_cache joint-windows "$@"
         python -m ehr_state.training.prepare_cache mimic-standard-codes "$@"
         exec python -m ehr_state.training.prepare_supervision "$@"
+        ;;
+    prepare-encoder-assets)
+        exec python -m ehr_state.training.prepare_cache encoder-assets "$@"
         ;;
     pretraining)
         module=ehr_state.training.pretraining.train

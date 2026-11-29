@@ -2,10 +2,11 @@
 
 [![License: CC BY-SA 4.0](https://img.shields.io/badge/License-CC%20BY--SA%204.0-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](pyproject.toml)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model-yellow.svg)](https://huggingface.co/ZikunWan/EHR-State)
 
-EHR-State learns patient representations from longitudinal, structured electronic health records. It uses patient age as the time axis and represents clinical concepts alongside their numeric values and units. On MIMIC-IV and eICU, the encoder learns to predict the next event and its timing, rank future measurements across patients, and align equivalent measurements reported in compatible units.
+**EHR-State is a clinical world model** that learns how patient states evolve from longitudinal, structured electronic health records. It represents each event with patient age, a clinical concept, a value, a unit, and an event category.
 
-Supervised post-training aligns patient representations with fixed embeddings of clinical outcomes and laboratory labels. We evaluate the frozen encoder with linear probes on MIMIC-IV, eICU, EHRSHOT, and nine oncology trials from Project Data Sphere.
+Pre-training on MIMIC-IV and eICU teaches the model to predict the next event and when it occurs, rank future measurements across patients, and recognize equivalent measurements in compatible units. Supervised post-training aligns patient states with future clinical outcomes and laboratory states, including after recorded medication administrations. We evaluate the frozen encoder with linear probes on MIMIC-IV, eICU, EHRSHOT, and nine oncology trials from Project Data Sphere.
 
 ## Requirements
 
@@ -95,13 +96,15 @@ The example fits a linear head on the fixed training split, selects its regulari
 
 **Required files**
 
-Place the checkpoint and clinical cache at the following default paths. Obtain the matching checkpoint files together, or export them through post-training. You can generate the clinical cache with the `mimic_iv_clinical` preprocessing target. The repository keeps `input/` and `outputs/` outside Git.
+Place the two encoder files together and prepare the MIMIC-IV clinical cache. Use the training configuration and source adapters to build the local BioLORD input assets.
 
 ```text
-outputs/ehr_state/
+outputs/ehr_state/encoder/
   model.safetensors
   config.json
-  component_metadata.json
+
+input/cache/training/joint/
+  encoder_assets.pt
 
 input/cache/training/mimic_iv/clinical/
   task_samples.pt
@@ -112,7 +115,13 @@ input/cache/training/mimic_iv/clinical/
   tokens/events/*.parquet
 ```
 
-Keep the adapter and its shards together, including their relative paths and modification times. If your files are elsewhere, update [`eval.yaml`](configs/eval.yaml) and [`mimic.yaml`](configs/mimic.yaml).
+After preparing the joint and MIMIC-IV clinical adapters and obtaining the resources listed in [`train.yaml`](configs/train.yaml), build any missing standard-code caches and assemble the encoder assets.
+
+```bash
+python -m ehr_state.training.prepare_cache joint-standard-codes
+python -m ehr_state.training.prepare_cache mimic-standard-codes
+bash scripts/train.sh prepare-encoder-assets
+```
 
 **Run from the repository root**
 

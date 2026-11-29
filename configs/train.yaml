@@ -12,6 +12,9 @@ training_assets:
   loinc: ../input/utils/loinc  # Extracted LOINC 2.83 release with LoincTable/ and AccessoryFiles/.
   biolord: ../outputs/BioLORD-2023  # Local BioLORD-2023 text encoder.
 
+# Local evaluation assets for the exported encoder. Use the same path in eval.yaml.
+encoder_assets: ../input/cache/training/joint/encoder_assets.pt
+
 # Initial training with NTP, value ranking and value-unit prediction.
 pretraining:
   paths:
@@ -95,7 +98,7 @@ post_training:
     standard_code_embeddings: ../input/cache/training/mimic_iv/standard_code_embeddings.pt  # MIMIC-IV standard-code vectors.
     pretrained_checkpoint: ../outputs/pretraining/checkpoints/{PRETRAINED_CHECKPOINT_DIR}/model.safetensors  # Set your checkpoint directory with its matching config.json.
     output: ../outputs/post_training
-    model_export: ../outputs/ehr_state  # Selected weights, configuration and component vocabulary.
+    model_export: ../outputs/ehr_state/encoder  # Selected encoder weights and architecture.
   settings:
     activation_checkpointing: false  # Recompute encoder activations on backward when enabled.
     cuda_allocator: expandable_segments:True
